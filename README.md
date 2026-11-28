@@ -24,8 +24,8 @@ lateral do dispositivo, seletor de data, diagnóstico de XML). Ver docs/backlog.
   - **Assinatura do Claude Code** (padrão, `LLM_PROVIDER=agent_sdk`): o Claude Code instalado no seu
     computador, para gerar o token (passo a passo abaixo).
   - **Chave da API da Anthropic** (`LLM_PROVIDER=api`), cobrada por uso.
-- **Chave da Voyage AI** para os embeddings (`VOYAGE_API_KEY`), ou o modo local BGE-M3 (ver
-  [Embeddings](#embeddings)).
+- **Mais nada.** Os embeddings rodam localmente com o BGE-M3, sem chave. O modelo (~2,2 GB) é baixado
+  no 1º uso. A Voyage AI é opcional (ver [Embeddings](#embeddings)).
 
 ### Gerar o token da assinatura (`claude setup-token`)
 
@@ -54,7 +54,7 @@ por um token no `.env`:
 ## Subir tudo (Docker)
 
 ```bash
-cp .env.example .env          # preencha CLAUDE_CODE_OAUTH_TOKEN (ou ANTHROPIC_API_KEY) e VOYAGE_API_KEY
+cp .env.example .env          # preencha CLAUDE_CODE_OAUTH_TOKEN (ou ANTHROPIC_API_KEY)
 docker compose up -d --build  # postgres → migrate → api → web
 ```
 
@@ -95,16 +95,17 @@ Datas de efeito por dispositivo: `ingest/chatrt_ingest/vigencia/dados/*.yaml` (r
 
 ## Embeddings
 
-Padrão: **Voyage via API** (`voyage-4`, 1024 dimensões). Preencha `VOYAGE_API_KEY` no `.env`.
+Padrão: **BGE-M3 local** (`EMBEDDING_PROVIDER=bge_m3`, 1024 dimensões), **sem chave** e sem enviar as
+perguntas para fora da máquina. O modelo (~2,2 GB) é baixado do Hugging Face no 1º uso e fica em cache
+(no Docker, o volume `hfcache`). Em CPU, embutir o corpus inteiro leva alguns minutos.
 
-Alternativa local, sem API externa: **BGE-M3** (mesma dimensão, mas a imagem da API fica ~2 GB maior e,
-sem GPU, a ingestão é mais lenta):
+Opção: **Voyage AI via API** (`voyage-4`, também 1024 dimensões):
 
 ```bash
-EMBEDDING_PROVIDER=local
-EMBEDDING_MODEL=BAAI/bge-m3
+EMBEDDING_PROVIDER=voyage
+VOYAGE_API_KEY=<sua chave>
 ```
 
-Trocar de provedor exige reembutir a base inteira: os vetores de um modelo não servem ao outro.
-Detalhes e trade-offs (inclusive o envio das perguntas à Voyage) em
-[docs/adr/0005](docs/adr/0005-provedor-de-embeddings.md).
+Trocar de provedor exige reembutir a base inteira (`python -m chatrt_ingest embutir`): os vetores de um
+modelo não servem ao outro. Cada vetor guarda o modelo que o gerou. A comparação de qualidade entre os
+dois (eval) será publicada aqui. Detalhes em [docs/adr/0005](docs/adr/0005-provedor-de-embeddings.md).
