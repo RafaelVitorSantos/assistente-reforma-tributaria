@@ -1,6 +1,7 @@
 """LLMProvider: os dois modos com clientes falsos + smoke test real do modo api (com chave)."""
 
 import asyncio
+import logging
 import os
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -22,7 +23,7 @@ from app.llm import (
     criar_llm,
 )
 from app.llm.agent_sdk import AgentSdkLLMProvider, montar_prompt
-from app.llm.api import BETA_FALLBACK, ApiLLMProvider
+from app.llm.api import ApiLLMProvider
 from app.llm.base import executar_ferramenta
 
 SCHEMA_SOMA = {
@@ -124,9 +125,7 @@ def test_modo_api_executa_ferramenta_e_devolve_resultado() -> None:
             ),
         ]
     )
-    llm = ApiLLMProvider(
-        "claude-sonnet-5-5", None, cliente=SimpleNamespace(beta=SimpleNamespace(messages=msgs))
-    )
+    llm = ApiLLMProvider("claude-sonnet-5-5", None, cliente=SimpleNamespace(messages=msgs))
     eventos = _coletar(llm.responder("sistema", PERGUNTA, [SOMAR]))
 
     assert [type(e) for e in eventos] == [
@@ -146,19 +145,22 @@ def test_modo_api_executa_ferramenta_e_devolve_resultado() -> None:
     ]
     # parâmetros da requisição
     req = msgs.chamadas[0]
-    assert req["fallbacks"] == "default" and req["betas"] == [BETA_FALLBACK]
+    assert "fallbacks" not in req and "betas" not in req  # recusa para, sem fallback
     assert req["tools"][0]["eager_input_streaming"] is True
     assert req["output_config"] == {"effort": "medium"}
     assert "tool_choice" not in req and "temperature" not in req
 
 
-def test_modo_api_trata_recusa() -> None:
+def test_modo_api_recusa_para_e_fica_no_log(caplog: pytest.LogCaptureFixture) -> None:
     final = _msg("refusal")
     final.stop_details = SimpleNamespace(category="cyber", explanation="x")
     msgs = _Mensagens([_Stream([], final)])
-    llm = ApiLLMProvider("m", None, cliente=SimpleNamespace(beta=SimpleNamespace(messages=msgs)))
-    eventos = _coletar(llm.responder("s", PERGUNTA, []))
+    llm = ApiLLMProvider("m", None, cliente=SimpleNamespace(messages=msgs))
+    with caplog.at_level(logging.WARNING, logger="app.llm.api"):
+        eventos = _coletar(llm.responder("s", PERGUNTA, []))
     assert eventos[0] == Recusa("cyber", "x") and isinstance(eventos[1], Fim)
+    assert len(eventos) == 2 and len(msgs.chamadas) == 1  # não tenta outro modelo
+    assert any("recusa" in r.message and "cyber" in r.message for r in caplog.records)
 
 
 def test_modo_api_sem_chave_explica() -> None:

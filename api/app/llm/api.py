@@ -2,8 +2,9 @@
 
 - Streaming com `eager_input_streaming` nas ferramentas; a entrada é validada por nós antes de
   executar (com eager streaming o servidor não valida).
-- `fallbacks: "default"` (beta server-side-fallback-2026-07-01): em recusa de política o servidor
-  refaz a chamada em outro modelo adequado, sem lista de modelos para manter.
+- SEM fallback de recusa (decisão do especialista em 28/11/2026): uma recusa encerra a resposta e
+  fica registrada no log, para o eval continuar comparável (sempre o mesmo modelo). Documentação do
+  parâmetro desligado: https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback
 - Sem `temperature` e sem `tool_choice` forçado (400 nos modelos atuais); pensamento adaptativo é o
   padrão do modelo; profundidade via `output_config.effort`.
 - `cache_control` automático: system prompt + ferramentas são estáveis entre turnos.
@@ -31,7 +32,6 @@ from app.llm.base import (
 )
 
 log = logging.getLogger(__name__)
-BETA_FALLBACK = "server-side-fallback-2026-07-01"
 MAX_RODADAS = 10  # rodadas de ferramenta por resposta
 MAX_JSON_RETRIES = 2
 
@@ -84,7 +84,7 @@ class ApiLLMProvider:
         retries = 0
         for _ in range(MAX_RODADAS):
             try:
-                async with self._cliente.beta.messages.stream(
+                async with self._cliente.messages.stream(
                     model=self._modelo,
                     max_tokens=self._max_tokens,
                     system=system,
@@ -92,8 +92,6 @@ class ApiLLMProvider:
                     tools=tools,
                     output_config={"effort": self._effort},
                     cache_control={"type": "ephemeral"},
-                    betas=[BETA_FALLBACK],
-                    fallbacks="default",
                 ) as stream:
                     async for ev in stream:
                         if ev.type == "text":
@@ -110,6 +108,11 @@ class ApiLLMProvider:
             mensagens.append({"role": "assistant", "content": resposta.content})
             if resposta.stop_reason == "refusal":
                 det = getattr(resposta, "stop_details", None)
+                log.warning(
+                    "recusa do modelo %s (categoria=%s): resposta encerrada, sem fallback",
+                    resposta.model,
+                    getattr(det, "category", None),
+                )
                 yield Recusa(getattr(det, "category", None), getattr(det, "explanation", None))
                 yield Fim(resposta.model, "refusal", _uso(resposta))
                 return
