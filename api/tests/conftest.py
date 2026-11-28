@@ -25,7 +25,11 @@ def alembic_config(url: str) -> Config:
 
 def _recriar_banco(url: str) -> None:
     alvo = make_url(url)
-    admin = create_engine(alvo.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    admin = create_engine(
+        alvo.set(database="postgres"),
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": 3},  # falha rápido se o banco estiver fora
+    )
     try:
         with admin.connect() as conn:
             conn.execute(text(f'DROP DATABASE IF EXISTS "{alvo.database}" WITH (FORCE)'))
