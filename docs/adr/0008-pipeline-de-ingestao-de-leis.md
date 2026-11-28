@@ -26,17 +26,26 @@ desfaz a ingestão, e reprocessar não paga embeddings de novo.
 3. **Data de publicação no DOU**, como base **provisória**, com `vigencia_incerta = true`.
 
 ### Alterações e revogações
-- A redação **atual** alterada ou incluída pela norma A começa em `max(base, efeito(A))`. `efeito(A)` sai
-  do YAML de A, aplicado ao **dispositivo alterador exato** (âncora `Lcp227.htm#art174` → art. 174 da
-  LC 227). Sem YAML, usa a publicação de A, marcada como incerta.
+- A redação **atual** alterada ou incluída pela norma A começa em `max(base, efeito(A))` (regra
+  confirmada pelo especialista em 28/11/2026). `efeito(A)` é a **data de efeito do dispositivo
+  alterador**, não a publicação de A: a âncora `Lcp227.htm#art174` é resolvida pelo YAML da LC 227, que
+  aplica o art. 182 dela. Só quando A não tem YAML, ou quando a regra do alterador é não interpretada,
+  usa-se a publicação de A, como data provisória marcada `vigencia_incerta`.
+- **Alteração na própria cláusula de efeitos** (ex.: LC 227 alterando o art. 544 da LC 214): os trechos
+  datados pela regra afetada ficam com `vigencia_incerta` e `fonte_vigencia = …:clausula-alterada`,
+  **sem recálculo**. Se o caput da cláusula foi alterado, todas as regras ficam incertas (decisão do
+  especialista em 28/11/2026).
 - A redação **anterior** vale de `[base, início da atual)`. Se o intervalo for vazio (alterada antes de
   produzir efeitos), ela vai para `metadados.redacoes_sem_efeitos` e não vira trecho.
 - **Revogado** pela norma R: a última redação vale de `[base, efeito(R))`.
 - **Filho riscado sem anotação própria** herda o fim do ancestral revogado ou reescrito mais próximo
   (`metadados.fim_herdado_de`). Ex.: os incisos do art. 217, revogado pela LC 227.
-- **Na dúvida, não grava.** Um texto revogado sem nenhuma pista de data de fim **não** é gravado (se
-  fosse, apareceria como vigente). Fica em aviso no `ingestao_log`. Na ingestão de 2026-11-28 foram 92
-  casos, em geral linhas de tabela da LC 123 substituídas e parágrafos renumerados.
+- **Revogado sem data de fim:** é gravado com `vigencia_incerta` e `metadados.fim_desconhecido`, e
+  **fora da busca padrão** (`trecho.busca_padrao = false`, migration 0004). Fica visível no explorador e
+  no histórico do dispositivo, mas o RAG não o trata como vigente (decisão do especialista em
+  28/11/2026; antes ele era descartado). Em geral são linhas de tabela da LC 123 substituídas e
+  parágrafos renumerados.
+- **Revogado antes de produzir efeitos** (intervalo vazio) continua não gravado e gera aviso.
 
 ### Normas alteradoras fora do corpus
 São registradas **só com metadados** (`somente_metadados = true`; migration 0003): sigla, link do
@@ -66,9 +75,10 @@ redação do dispositivo.
 | LC 214/2025 | 5.935 | 95 (92 revogados sem data, não gravados; 1 revogado antes de produzir efeitos; 2 incisos duplicados na fonte) |
 | LC 235/2026 | só metadados | — |
 
-## Pendências para o especialista
-- Revisar os três YAMLs, principalmente:
-  - LC 227 art. 182, II: efeito "a partir da eleição do Presidente do CGIBS", ainda não datado.
-  - EC 132 art. 23: "em 2027" foi interpretado como 1º/1/2027.
-- Os casos de redação alterada antes de produzir efeitos (LC 214 com efeitos em 2027 e alterada pela
-  LC 227 em 2026) usam `max(base, efeito)`. Confirmar a leitura.
+## Estado da revisão dos YAMLs (28/11/2026)
+- **EC 132 art. 23:** validado ("em AAAA" = 1º/1/AAAA).
+- **LC 227 art. 182, II:** `vigencia_incerta` por decisão do especialista, com nota no YAML. Data
+  candidata 10/03/2026 (eleição publicada na Portaria CGIBS 1/2026, mandato até 31/03/2027), mas a
+  imprensa descreve a presidência como interina, com o mandato efetivo em 2027. Ambíguo; aguarda
+  revisão. A nota é copiada para `metadados.vigencia_nota` dos trechos.
+- **LC 214 art. 544 e demais regras da LC 227:** rascunho, ainda não validados.
