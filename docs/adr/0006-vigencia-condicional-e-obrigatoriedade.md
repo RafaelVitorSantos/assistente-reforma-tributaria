@@ -31,7 +31,8 @@ CREATE TABLE regra_vigencia (
     regra_validacao_id  bigint   NOT NULL REFERENCES regra_validacao(id),
     crt                 smallint NOT NULL CHECK (crt IN (1, 2, 3, 4)),
     modelo              smallint NOT NULL CHECK (modelo IN (55, 65)),
-    situacao            text     NOT NULL CHECK (situacao IN ('definida', 'implementacao_futura', 'incerta')),
+    situacao            text     NOT NULL CHECK (situacao IN
+                                     ('definida', 'implementacao_futura', 'incerta', 'nao_aplicavel')),
     vigencia_inicio     date,    -- produção
     vigencia_fim        date,    -- exclusivo
     homologacao_inicio  date,
@@ -49,6 +50,13 @@ CREATE TABLE regra_vigencia (
   revisão).
 - **CRT 2 (Simples, excesso de sublimite):** se a NT não citar o CRT 2 explicitamente, `situacao = 'incerta'`.
   O parser não estende ao CRT 2 uma data dada para "Simples Nacional" de forma genérica.
+- **`nao_aplicavel`:** a regra não se aplica àquela combinação, por determinação expressa da NT. Não é
+  "sem data": a exigência não existe ali. Primeiro caso: **CRT 4 (MEI) nas regras do grupo IBSCBS**, porque
+  a NT 2026.005 v1.00, seção 2.3 (p. 7), diz que "o Simples Nacional - Microempreendedor Individual - MEI
+  (CRT = 4) não deve informar o grupo IBSCBS". `trecho_id` aponta para esse trecho. O validador **não
+  exige** o grupo para CRT 4 (em vez de tratar a regra como pendente).
+- `CHECK ((situacao = 'definida') = (vigencia_inicio IS NOT NULL))` vale para as quatro situações:
+  `nao_aplicavel` também não tem data.
 
 ### 3. Obrigatoriedade legal separada da vigência técnica
 
@@ -68,7 +76,11 @@ CREATE TABLE obrigatoriedade_emissao (
 ```
 
 - O § 1º "optantes pelo Simples Nacional" vira linhas para **CRT 1, 2 e 4**, e o caput vira linhas para o
-  CRT 3. *(Equivalência Simples ⇒ CRT 1/2/4 a confirmar pelo especialista.)*
+  CRT 3. *(Equivalência confirmada pelo especialista em 2026-11-28: o CRT 2, excesso de sublimite, e o
+  MEI continuam optantes pelo Simples.)*
+- As duas camadas podem dizer coisas diferentes para o mesmo CRT, e isso é esperado. Exemplo: o MEI
+  (CRT 4) está **legalmente** obrigado a emitir o documento a partir de 01/03/2027 (camada legal), mas
+  **tecnicamente** não informa o grupo IBSCBS (`regra_vigencia.situacao = 'nao_aplicavel'`).
 - Quando um ato altera outro (o 7/2026 altera o 4/2026), aplica-se o versionamento normal: a linha antiga
   tem `vigencia_fim` = data de efeitos do ato alterador e a nova começa nela. O histórico é preservado, e
   "mudar a data de referência muda a resposta".
