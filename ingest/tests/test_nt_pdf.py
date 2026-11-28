@@ -6,7 +6,13 @@ from pathlib import Path
 import pdfplumber
 import pytest
 
-from chatrt_ingest.parsers.nt_pdf import NTParseada, extrair_regras, pagina_sem_riscado
+from chatrt_ingest.parsers.nt_pdf import (
+    LinhaCronograma,
+    NTParseada,
+    extrair_cronograma,
+    extrair_regras,
+    pagina_sem_riscado,
+)
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -76,3 +82,39 @@ def test_pagina_sem_riscado_remove_caracteres() -> None:
     with pdfplumber.open(io.BytesIO((FIXTURES / "nt2025002_v153_recorte.pdf").read_bytes())) as pdf:
         pagina = pdf.pages[2]  # página sem risco: nada removido
         assert len(pagina_sem_riscado(pagina).chars) == len(pagina.chars)
+
+
+# ---- cronograma ("Histórico de Alterações / Cronograma"), recorte das p. 4-6 da v1.53 ----
+
+
+@pytest.fixture(scope="module")
+def cronograma() -> list[LinhaCronograma]:
+    return extrair_cronograma((FIXTURES / "nt2025002_v153_cronograma.pdf").read_bytes())
+
+
+def _linha(linhas: list[LinhaCronograma], versao: str, trecho: str) -> LinhaCronograma:
+    return next(x for x in linhas if x.versao == versao and trecho in x.descricao)
+
+
+def test_cronograma_regras_e_datas_por_linha(cronograma: list[LinhaCronograma]) -> None:
+    excecoes = _linha(cronograma, "1.30", "Entrada das seguintes Regras de Validação")
+    assert len(excecoes.regras) == 35 and "B10a-10" in excecoes.regras
+    assert [d.inicio for d in excecoes.producao] == ["2026-02-02"]
+    assert excecoes.teste[0].ate and excecoes.teste[0].inicio == "2025-11-24"
+
+
+def test_cronograma_implementacao_futura(cronograma: list[LinhaCronograma]) -> None:
+    ub12 = _linha(cronograma, "1.30", "Início da obrigatoriedade")
+    assert ub12.regras == ["UB12-10"]
+    assert ub12.producao[0].futura and ub12.producao[0].precisao is None
+
+
+def test_cronograma_codigo_quebrado_em_duas_linhas(cronograma: list[LinhaCronograma]) -> None:
+    v153 = _linha(cronograma, "1.53", "Nas operações de devolução")
+    assert "3BA02-54" in v153.regras  # "3BA02-" no fim de uma linha e "54" na seguinte
+
+
+def test_cronograma_data_riscada_fica_separada(cronograma: list[LinhaCronograma]) -> None:
+    aplicacao = _linha(cronograma, "1.01", "Aplicação das Regras de Validação")
+    assert aplicacao.producao == []
+    assert aplicacao.producao_riscada == ["01/2026"]  # removida (vermelho riscado) na v1.53

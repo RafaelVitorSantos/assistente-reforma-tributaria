@@ -142,6 +142,169 @@ def _sem_colunas_vazias(tabela: list[list[str]]) -> list[list[str]]:
     return [[linha[i] if i < len(linha) else "" for i in cheias] for linha in tabela]
 
 
+@dataclass(frozen=True)
+class DataNT:
+    """Data como a NT escreve: dia ("16/11/2026"), mês ("01/2026") ou "implementação futura"."""
+
+    valor: str  # texto original
+    inicio: str | None  # AAAA-MM-DD (1º dia do período quando a precisão é mês/ano)
+    precisao: str | None  # "dia" | "mes" | "ano" | None (futura)
+    ate: bool = False  # "Até 26/10/2026": prazo limite (homologação)
+
+    @property
+    def futura(self) -> bool:
+        return self.inicio is None
+
+
+@dataclass
+class LinhaCronograma:
+    versao: str
+    descricao: str
+    regras: list[str]
+    teste: list[DataNT]
+    producao: list[DataNT]
+    producao_riscada: list[str]  # datas de produção removidas (vermelho riscado) nesta versão
+    pagina: int
+
+
+_RX_DATA = re.compile(
+    r"(?P<dia>\d{2})/(?P<mes>\d{2})/(?P<ano>\d{4})|(?P<mes2>\d{2})/(?P<ano2>\d{4})"
+)
+_RX_VERSAO = re.compile(r"^\d\.\d{2}[a-z]?\**$")
+_RX_COD_REGRA = re.compile(r"\b[0-9A-Z]{1,4}\d{0,3}[a-z]?-\d{2,3}\b")
+
+
+def _datas(tokens: list[str]) -> list[DataNT]:
+    out: list[DataNT] = []
+    texto = " ".join(tokens)
+    if re.search(r"implementa[çc][ãa]o\s+futura", texto, re.I):
+        out.append(DataNT("Implementação futura", None, None))
+    ate = False
+    for t in tokens:
+        if t.lower() in ("até", "ate"):
+            ate = True
+            continue
+        if m := _RX_DATA.fullmatch(t.strip("*.,;")):
+            if m["dia"]:
+                out.append(DataNT(t, f"{m['ano']}-{m['mes']}-{m['dia']}", "dia", ate))
+            else:
+                out.append(DataNT(t, f"{m['ano2']}-{m['mes2']}-01", "mes", ate))
+            ate = False
+    return out
+
+
+def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
+    """Tabela "Histórico de Alterações / Cronograma" lida pela GEOMETRIA da página.
+
+    A extração em tabela falha aqui (células mescladas, 9 a 24 colunas). Colunas vêm do
+    cabeçalho (Versão | Histórico | Teste | Produção); as faixas de linha, das réguas horizontais
+    pretas. Datas riscadas em vermelho na coluna Produção ficam em `producao_riscada`.
+    """
+    linhas: list[LinhaCronograma] = []
+    col: dict[str, float] | None = None
+    versao_atual = ""
+    with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+        for n, pagina in enumerate(pdf.pages[:15], start=1):
+            limpa = pagina_sem_riscado(pagina)
+            palavras = limpa.extract_words()
+            originais = pagina.extract_words()
+            y_ini, y_fim = 0.0, float(pagina.height)
+            fim_tab = next((w for w in palavras if w["text"] == "Detalhamento"), None)
+            if col is None:
+                teste = next((w for w in palavras if w["text"] == "Teste"), None)
+                prod = next(
+                    (
+                        w
+                        for w in palavras
+                        if w["text"] == "Produção" and teste and abs(w["top"] - teste["top"]) < 3
+                    ),
+                    None,
+                )
+                if not (teste and prod):
+                    continue
+                # "Até" fica logo à esquerda da data de teste: fronteira um pouco antes do título
+                col = {"desc": teste["x0"] - 22, "prod": (teste["x1"] + prod["x0"]) / 2}
+                y_ini = prod["bottom"] + 2
+                inicio_tabela = True
+            else:
+                inicio_tabela = False
+                # continuação: a tabela só segue se a página tiver rótulo de versão à esquerda
+                if not any(w["x0"] < 115 and _RX_VERSAO.match(w["text"]) for w in palavras):
+                    break
+            if fim_tab is not None:
+                y_fim = fim_tab["top"] - 2
+            reguas = sorted(
+                {
+                    round(o["top"], 1)
+                    for o in [*limpa.lines, *limpa.rects]
+                    if abs(o["bottom"] - o["top"]) < 1.5
+                    and o["x0"] < 140
+                    and o["x1"] > col["desc"] - 20
+                    and y_ini <= o["top"] <= y_fim
+                }
+            )
+            if not inicio_tabela and reguas:
+                reguas, y_ini = (
+                    reguas[1:],
+                    reguas[0],
+                )  # pula o cabeçalho da página (acima da 1ª régua)
+            faixas = list(zip([y_ini, *reguas], [*reguas, y_fim], strict=True))
+            for topo, base in faixas:
+                ws = [w for w in palavras if topo <= (w["top"] + w["bottom"]) / 2 < base]
+                if not ws:
+                    continue
+                rot = [w for w in ws if w["x0"] < 115 and _RX_VERSAO.match(w["text"])]
+                if rot:
+                    versao_atual = rot[0]["text"].rstrip("*")
+                if not versao_atual:
+                    continue
+                desc_ws = sorted(
+                    (
+                        w
+                        for w in ws
+                        if (115 <= w["x0"] < col["desc"] and w["text"].lower() not in ("até", "de"))
+                        or (115 <= w["x0"] < col["desc"] - 30)
+                    ),
+                    key=lambda w: (round(w["top"]), w["x0"]),
+                )
+                descricao = " ".join(w["text"] for w in desc_ws)
+                descricao_regras = re.sub(
+                    r"([0-9A-Z]{2,}\d+[a-z]?-)\s+(\d{2,3})\b", r"\1\2", descricao
+                )
+                teste_t = [
+                    w["text"]
+                    for w in sorted(ws, key=lambda w: w["x0"])
+                    if col["desc"] <= w["x0"] < col["prod"]
+                ]
+                prod_t = [
+                    w["text"] for w in sorted(ws, key=lambda w: w["x0"]) if w["x0"] >= col["prod"]
+                ]
+                riscadas = [
+                    w["text"]
+                    for w in originais
+                    if w["x0"] >= col["prod"]
+                    and topo <= (w["top"] + w["bottom"]) / 2 < base
+                    and w["text"] not in prod_t
+                    and _RX_DATA.fullmatch(w["text"].strip("*.,;"))
+                ]
+                if not descricao and not teste_t and not prod_t:
+                    continue
+                linhas.append(
+                    LinhaCronograma(
+                        versao_atual,
+                        descricao,
+                        sorted(set(_RX_COD_REGRA.findall(descricao_regras))),
+                        _datas(teste_t),
+                        _datas(prod_t),
+                        riscadas,
+                        n,
+                    )
+                )
+            if fim_tab is not None:
+                break
+    return linhas
+
+
 def extrair_regras(conteudo: bytes) -> NTParseada:
     regras: list[RegraNT] = []
     avisos: list[str] = []
