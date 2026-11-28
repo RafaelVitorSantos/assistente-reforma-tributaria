@@ -102,3 +102,26 @@ fosse lido como texto normal, a regra misturaria a data antiga com a nova.
 - Mais trabalho de ingestão: cada regra tem 8 linhas de vigência e cada inciso de ato vira linhas por CRT.
 - Em troca, perguntas como "o Simples já é obrigado?" passam a ter uma resposta auditável, e a
   divergência fica explícita em vez de escondida.
+
+## Decisões complementares (especialista, 28/11/2026)
+
+- **Precisão da data:** quando a NT dá só o mês ou o ano ("01/2026", "a partir de 2027"), `inicio` é o
+  primeiro dia do período e `precisao` registra `dia | mes | ano`. O chat respeita a precisão ao
+  responder ("a partir de janeiro de 2026"), sem inventar dia.
+- **Precedência para CRT 1/2/4:**
+  1. uma NT específica posterior (ex.: NT 2026.005, Simples Nacional) que defina o CRT;
+  2. sem definição, `implementacao_futura`;
+  3. CRT 4 nas regras do grupo IBSCBS, `nao_aplicavel`.
+
+  A NT 2026.005 é ingerida **antes** de gravar esses padrões.
+- **"Somente deverá ser informado a partir de 2027/2033":** 1º/1 do ano, com `precisao = ano`,
+  combinado com a vigência de cada CRT pela **maior** data. Não sobrescreve `implementacao_futura` nem
+  `nao_aplicavel`.
+- **Regras removidas entre versões** não somem: a vigência é encerrada na data de produção da versão
+  que as removeu. Criadas, alteradas e removidas por versão ficam em `nt_diferenca` (migration 0005) e
+  alimentam o diff do explorador de fontes.
+- **Schema (migration 0005):**
+  - `documento_fonte.escopo`: a chave de NT é número + escopo, como `nfe` para os modelos 55/65.
+  - `regra_validacao.vigencia_inicio` passa a aceitar nulo.
+  - Tabelas novas: `regra_vigencia` (com `precisao` e `fonte`), `obrigatoriedade_emissao` e `nt_diferenca`.
+  - Sem início, a coluna gerada `vigencia` é **vazia**, não ilimitada.
