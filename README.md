@@ -40,6 +40,19 @@ npm test && npm run lint && npm run typecheck
 
 Com GNU make: `make up`, `make test`, `make lint` (veja `make help`).
 
+## Ingestão do corpus
+
+```bash
+# a partir da raiz, com o postgres do compose de pé e o .env preenchido
+api/.venv/bin/python -m chatrt_ingest rascunho-vigencia   # (re)gera os YAMLs de vigência em rascunho
+api/.venv/bin/python -m chatrt_ingest ingerir             # EC 132 -> LC 227 -> LC 214 (sem embeddings)
+api/.venv/bin/python -m chatrt_ingest embutir             # embeddings pendentes (retomável)
+api/.venv/bin/python -m chatrt_ingest corpus              # ingerir + embutir
+```
+
+Datas de efeito por dispositivo: `ingest/chatrt_ingest/vigencia/dados/*.yaml` (revisar e marcar
+`validado: true`). Decisões em [docs/adr/0008](docs/adr/0008-pipeline-de-ingestao-de-leis.md).
+
 ## Embeddings
 
 Padrão: **Voyage via API** (`voyage-4`, 1024 dimensões). Preencha `VOYAGE_API_KEY` no `.env`.
