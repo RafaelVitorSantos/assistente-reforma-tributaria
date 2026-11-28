@@ -33,5 +33,9 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
 | (c) Pesos da fusão | Ajustar os pesos (RRF, k, por lista) **só com o eval completo**, nunca a partir de casos isolados. |
 
 ## Técnico
+- **Diff de NT mais preciso:** anexar as notas que o detector separa em tabela de uma coluna à regra
+  cuja linha as contém geometricamente, e não à última regra lida. Isso reduz o ruído nas "alteradas"
+  (ex.: v1.30→v1.31, 48 alteradas para cerca de 10 citadas no cronograma). Ver
+  `docs/relatorios/nt-2025.002-nfe-diferencas.md`.
 - Agendamento diário do coletor e tela admin (Fase 4).
 - Reranking opcional na busca híbrida (Fase 2).
