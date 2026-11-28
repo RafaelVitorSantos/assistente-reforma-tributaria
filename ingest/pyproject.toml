@@ -1,0 +1,42 @@
+[project]
+name = "chatrt-ingest"
+version = "0.1.0"
+description = "Coleta, parsing e ingestão do corpus do ChatRT"
+requires-python = ">=3.12"
+# Usa o pacote da API (config, banco, EmbeddingProvider). Instale os dois no mesmo ambiente:
+#   pip install -e ./api[dev] -e ./ingest[dev]
+dependencies = [
+    "chatrt-api",
+    "lxml>=5.3",
+    "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.3", "ruff>=0.8", "mypy>=1.13", "types-PyYAML", "lxml-stubs"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["chatrt_ingest"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["corpus_real: usa páginas completas baixadas (CHATRT_CORPUS_DIR); pulado se ausente"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+files = ["chatrt_ingest"]
