@@ -10,6 +10,17 @@
 | 3 | NTs de outros modelos (NFCom, NF3e, CT-e, BP-e…) | A chave de NT já é número + modelo, então o schema está pronto. |
 | 3 | Fiscal geral: Ajustes SINIEF, convênios CONFAZ, SPED, RICMS | Fase posterior, conforme PROMPT.md. |
 
+## Fase 5 — Distribuição self-hosted (ADR 0009)
+
+| Item | Detalhe |
+|---|---|
+| GIF/vídeo de demonstração no README | Um fluxo curto: pergunta → resposta com chips de citação → painel lateral com o dispositivo e o histórico de versões → troca da data de referência mudando a resposta. |
+| Capturas de tela no README | Chat, painel lateral, explorador de fontes (com os revogados fora da busca padrão), diagnóstico de XML. |
+| Guia de primeira execução | `docker compose up` + `claude setup-token` + ingestão do corpus, em ordem e com tempo estimado. |
+
+**Fora do escopo** (decisão de 28/11/2026, ADR 0009): demo pública, modo BYOK e limite de uso por IP.
+Sem demo pública, não há credencial de terceiros para proteger.
+
 ## Técnico
 - Agendamento diário do coletor e tela admin (Fase 4).
 - Reranking opcional na busca híbrida (Fase 2).
