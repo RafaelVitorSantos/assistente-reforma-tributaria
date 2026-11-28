@@ -6,3 +6,4 @@
 
 # Recortes reais do Planalto: preservar byte a byte (incl. CRLF)
 ingest/tests/fixtures/*.html -text
+ingest/tests/fixtures/*.pdf binary
