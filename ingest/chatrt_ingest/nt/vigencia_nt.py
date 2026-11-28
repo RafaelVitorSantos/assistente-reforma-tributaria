@@ -130,7 +130,9 @@ def _ultima_data(datas: list[DataNT]) -> DataNT | None:
 
 
 def _vig_de_linha(linha: LinhaCronograma, d: DataNT, prefixo: str = "cronograma") -> Vig:
-    fonte = f"{prefixo}: cronograma v{linha.versao}, linha '{linha.descricao[:70]}'"
+    fonte = f"cronograma v{linha.versao}, linha '{linha.descricao[:70]}'"
+    if prefixo != "cronograma":
+        fonte = f"{prefixo}: {fonte}"
     if d.futura:
         return Vig("implementacao_futura", fonte=fonte)
     return Vig("definida", d.inicio, d.precisao, fonte, NOTA_ATE if d.ate else None)

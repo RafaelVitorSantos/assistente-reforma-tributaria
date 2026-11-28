@@ -52,6 +52,10 @@ def relatorio_diferencas(engine: Engine, identificador: str, escopo: str) -> str
         "",
         "¹ versão sem data de produção no próprio cronograma: usa a data de publicação.",
         "",
+        '**Atenção:** "alterada" significa que o texto EXTRAÍDO do PDF mudou. A contagem inclui',
+        "alterações reais e ruído de extração (ex.: uma nota de seção anexada à última regra da",
+        "tabela em uma versão e não na outra). Confira o texto antes de concluir que mudou.",
+        "",
     ]
     for v in versoes:
         t = por_doc.get(v.id, {})
