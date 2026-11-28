@@ -23,7 +23,10 @@ packages = ["chatrt_ingest"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["corpus_real: usa páginas completas baixadas (CHATRT_CORPUS_DIR); pulado se ausente"]
+markers = [
+    "corpus_real: usa páginas completas baixadas (CHATRT_CORPUS_DIR); pulado se ausente",
+    "integracao: requer PostgreSQL (TEST_DATABASE_URL); pulado se indisponível, exceto com REQUIRE_DB=1",
+]
 
 [tool.ruff]
 line-length = 100
