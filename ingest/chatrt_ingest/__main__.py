@@ -28,6 +28,7 @@ from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, 
 from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
 from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
 from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, ingerir_nt
+from chatrt_ingest.nt.relatorio import relatorio_diferencas
 from chatrt_ingest.parsers import parse_planalto
 from chatrt_ingest.pipeline import ingerir_lei
 from chatrt_ingest.vigencia.rascunho import gerar_rascunho
@@ -126,6 +127,15 @@ def cmd_ingerir_nt(args: argparse.Namespace) -> None:
             print(f"   v{versao}: {d}")
 
 
+def cmd_relatorio_nt(args: argparse.Namespace) -> None:
+    fonte = FONTES_NT[args.nt]
+    md = relatorio_diferencas(_engine(), fonte.identificador, fonte.escopo)
+    destino = Path("docs/relatorios") / f"nt-{fonte.numero}-{fonte.escopo}-diferencas.md"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(md, encoding="utf-8")
+    print(f"relatório gravado em {destino}")
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -145,6 +155,8 @@ def main(argv: list[str] | None = None) -> None:
     e.add_argument("--lote", type=int, default=256)
     nt = sub.add_parser("ingerir-nt", help="ingere todas as versões de NTs do Portal NF-e")
     nt.add_argument("--nt", action="append", choices=sorted(FONTES_NT))
+    rel = sub.add_parser("relatorio-nt", help="relatório de diferenças por versão (Markdown)")
+    rel.add_argument("--nt", default="2025.002", choices=sorted(FONTES_NT))
     c = sub.add_parser("corpus", help="ingere o corpus inicial e embute")
     c.add_argument("--lote", type=int, default=256)
     args = p.parse_args(argv)
@@ -156,6 +168,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_embutir(args)
     elif args.cmd == "ingerir-nt":
         cmd_ingerir_nt(args)
+    elif args.cmd == "relatorio-nt":
+        cmd_relatorio_nt(args)
     else:
         cmd_ingerir(argparse.Namespace(fonte=None, arquivo=None))
         cmd_embutir(args)
