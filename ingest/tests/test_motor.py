@@ -1,12 +1,13 @@
 """Motor de vigência (sem banco): datas das redações atual/anterior e revogações."""
 
 import itertools
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
 import pytest
 
-from chatrt_ingest.parsers import parse_planalto
+from chatrt_ingest.parsers import Anotacao, Dispositivo, parse_planalto
 from chatrt_ingest.vigencia.motor import Efeito, Plano, TrechoPlanejado, ancora_para_chave, planejar
 from chatrt_ingest.vigencia.regras import Regra, RegrasNorma
 from chatrt_ingest.vigencia.seletores import Seletor
@@ -79,13 +80,43 @@ def test_filho_riscado_herda_o_fim_do_ancestral_reescrito() -> None:
     assert t.metadados["fim_herdado_de"] == "art33.par4"
 
 
-def test_revogado_sem_nenhuma_data_nao_vira_vigente() -> None:
+def _sem_efeito(sigla: str, href: str | None) -> Efeito:
+    return Efeito(None, True, "desconhecida")
+
+
+def test_revogado_sem_data_de_fim_fica_fora_da_busca_padrao() -> None:
+    # decisão do especialista: grava com vigencia_incerta, fora da busca (explorador/histórico)
     norma = parse_planalto((FIXTURES / "lc214_recorte.html").read_bytes())
-    plano = planejar(
-        norma, "LC 214/2025", _regras(), lambda s, h: Efeito(None, True, "desconhecida")
+    plano = planejar(norma, "LC 214/2025", _regras(), _sem_efeito)
+    (t,) = _de(plano, "art33.par5")
+    assert t.busca_padrao is False
+    assert t.vigencia_fim is None and t.metadados["fim_desconhecido"] is True
+    assert t.metadados["vigencia_incerta"] is True
+    assert any("art33.par5" in a and "fora da busca padrão" in a for a in plano.avisos)
+
+
+def test_alteracao_na_clausula_de_efeitos_marca_incerta() -> None:
+    norma = parse_planalto((FIXTURES / "lc214_recorte.html").read_bytes())
+    # simula a LC 227 alterando o inciso III do art. 544 (a regra que data o art. 4º)
+    inciso = Dispositivo(
+        "art544.inc3",
+        "art. 544 > inciso III",
+        "inciso",
+        9999,
+        "inciso III",
+        "III - a partir de 1º de janeiro de 2027, em relação aos arts. 4º …",
+        anotacoes=[Anotacao("redacao_dada", "(Redação dada…)", "LC 227/2026", "Lcp227.htm#art174")],
     )
-    assert _de(plano, "art33.par5") == []
-    assert any("art33.par5" in a and "revogado sem data" in a for a in plano.avisos)
+    norma = replace(norma, dispositivos=[*norma.dispositivos, inciso])
+    regra = Regra("art544.inc3", [Seletor("art4")], "2027", inicio=date(2027, 1, 1), validado=True)
+    plano = planejar(norma, "LC 214/2025", _regras([regra]), _efeito)
+    (t,) = _de(plano, "art4.par1")
+    assert t.metadados["vigencia_incerta"] is True
+    assert t.metadados["vigencia_validada"] is False
+    assert t.metadados["fonte_vigencia"].endswith(":clausula-alterada")
+    (outro,) = _de(plano, "art346")  # regra não afetada continua certa
+    assert outro.metadados["vigencia_incerta"] is False
+    assert any("cláusula de efeitos alterada" in a for a in plano.avisos)
 
 
 def test_alteracao_antes_de_produzir_efeitos_nao_gera_trecho_anterior() -> None:

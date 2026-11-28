@@ -349,9 +349,9 @@ def ingerir_lei(
                 text("""
                 INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico,
                     tipo_trecho, ordem, contexto, texto, vigencia_inicio, vigencia_fim,
-                    alterado_por_id, metadados)
+                    alterado_por_id, metadados, busca_padrao)
                 VALUES (:doc, :chave, :caminho, :tipo, :ordem, :contexto, :texto, :ini, :fim,
-                        :alt, CAST(:meta AS jsonb))
+                        :alt, CAST(:meta AS jsonb), :busca)
                 """),
                 [
                     {
@@ -366,6 +366,7 @@ def ingerir_lei(
                         "fim": t.vigencia_fim,
                         "alt": normas[t.alterado_por].id if t.alterado_por in normas else None,
                         "meta": json.dumps(t.metadados, ensure_ascii=False, default=str),
+                        "busca": t.busca_padrao,
                     }
                     for t in plano.trechos
                 ],

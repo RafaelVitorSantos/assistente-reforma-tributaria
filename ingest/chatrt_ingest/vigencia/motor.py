@@ -49,6 +49,8 @@ class TrechoPlanejado:
     alterado_por: str | None  # sigla da norma alteradora (resolvida para id pelo pipeline)
     redacao: str  # "atual" | "anterior"
     metadados: dict[str, Any] = field(default_factory=dict)
+    # False = fora da busca padrão do RAG (só explorador/histórico): ex. revogado sem data de fim
+    busca_padrao: bool = True
 
 
 @dataclass
@@ -130,6 +132,7 @@ class _Construtor:
         fonte_v: str,
         alterado: str | None,
         extra: dict[str, Any] | None = None,
+        busca_padrao: bool = True,
     ) -> None:
         d = self.d
         if fim is not None and fim <= ini:
@@ -151,6 +154,7 @@ class _Construtor:
                 alterado,
                 redacao,
                 m,
+                busca_padrao,
             )
         )
 
@@ -176,6 +180,31 @@ def _fim_herdado(d: Dispositivo, por_chave: dict[str, Dispositivo]) -> tuple[Ano
     return None
 
 
+def regras_com_clausula_alterada(
+    norma: NormaParseada, identificador: str, regras: RegrasNorma | None
+) -> set[str] | None:
+    """Ids das regras cuja origem (inciso da cláusula de efeitos) foi alterada por outra norma.
+
+    Retorna None se o CAPUT da cláusula foi alterado (todas as regras ficam em dúvida).
+    Decisão do especialista (28/11/2026): alteração na cláusula de efeitos => vigencia_incerta,
+    não recalcular.
+    """
+    if regras is None or not regras.clausula:
+        return set()
+    afetadas: set[str] = set()
+    for d in norma.dispositivos:
+        if d.chave != regras.clausula and not d.chave.startswith(regras.clausula + "."):
+            continue
+        anot = _anot(d, "redacao_dada", "incluido", "revogado")
+        if anot is None or anot.norma == identificador:
+            continue
+        if d.chave == regras.clausula:
+            return None
+        # "art544.inc3.ala" afeta a regra "art544.inc3"
+        afetadas.add(".".join(d.chave.split(".")[:2]))
+    return afetadas
+
+
 def planejar(
     norma: NormaParseada,
     identificador: str,
@@ -186,6 +215,13 @@ def planejar(
     avisos: list[str] = []
     publicacao = norma.data_publicacao or norma.data
     por_chave = norma.por_chave()
+    clausula_alterada = regras_com_clausula_alterada(norma, identificador, regras)
+    if clausula_alterada is None or clausula_alterada:
+        avisos.append(
+            "cláusula de efeitos alterada "
+            f"({'caput' if clausula_alterada is None else sorted(clausula_alterada)}): "
+            "trechos dessas regras ficam com vigencia_incerta"
+        )
 
     for d in norma.dispositivos:
         meta: dict[str, Any] = {
@@ -212,9 +248,14 @@ def planejar(
             base, fim, fonte = av.vigencia_inicio, av.vigencia_fim, "anotacao"
         else:
             res = regras.resolver(d.chave) if regras else None
+            if res is not None and res.nota:
+                meta["vigencia_nota"] = res.nota
             if res is not None and res.inicio is not None:
                 base, fim, fonte = res.inicio, res.fim, f"regra:{res.regra_id}"
                 validada = res.validado
+                if clausula_alterada is None or res.regra_id in clausula_alterada:
+                    incerta, validada = True, False
+                    fonte += ":clausula-alterada"
             else:
                 if publicacao is None:
                     avisos.append(f"{d.chave}: sem regra e sem data de publicação; ignorado")
@@ -285,7 +326,23 @@ def planejar(
         elif d.redacoes_anteriores:
             ultima = d.redacoes_anteriores[-1]
             if ef_rev is None or ef_rev.data is None:
-                avisos.append(f"{d.chave}: revogado sem data de efeito da revogação; não gravado")
+                # Decisão do especialista (28/11/2026): grava com vigencia_incerta, FORA da busca
+                # padrão (visível no explorador e no histórico), em vez de descartar.
+                avisos.append(f"{d.chave}: revogado sem data de fim; gravado fora da busca padrão")
+                extra_sem_fim: dict[str, Any] = {"fim_desconhecido": True}
+                if rev is not None:
+                    extra_sem_fim["revogado_por"] = rev.norma
+                c.adicionar(
+                    ultima,
+                    base,
+                    None,
+                    "anterior",
+                    True,
+                    fonte,
+                    rev.norma if rev else None,
+                    extra_sem_fim,
+                    busca_padrao=False,
+                )
                 continue
             if ef_rev.data <= base:
                 avisos.append(

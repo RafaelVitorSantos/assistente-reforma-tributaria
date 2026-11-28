@@ -35,6 +35,7 @@ class Regra:
     padrao: bool = False  # "demais dispositivos"
     interpretacao: str | None = None
     nao_interpretado: str | None = None
+    nota: str | None = None  # observação do especialista (ex.: data candidata ambígua)
     validado: bool = False
 
     def inclui(self, chave: str) -> int | None:
@@ -53,6 +54,7 @@ class Resolucao:
     validado: bool
     incerta: bool
     fonte: str  # "regra" | "regra-publicacao" | "regra-nao-interpretada"
+    nota: str | None = None
 
 
 @dataclass
@@ -76,12 +78,12 @@ class RegrasNorma:
             return None
         r = melhor[2]
         if r.inicio is not None:
-            return Resolucao(r.inicio, r.fim, r.id, r.validado, False, "regra")
+            return Resolucao(r.inicio, r.fim, r.id, r.validado, False, "regra", r.nota)
         if r.inicio_simbolico == "publicacao" and self.data_publicacao:
             return Resolucao(
-                self.data_publicacao, r.fim, r.id, r.validado, False, "regra-publicacao"
+                self.data_publicacao, r.fim, r.id, r.validado, False, "regra-publicacao", r.nota
             )
-        return Resolucao(None, r.fim, r.id, False, True, "regra-nao-interpretada")
+        return Resolucao(None, r.fim, r.id, False, True, "regra-nao-interpretada", r.nota)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -97,6 +99,7 @@ _CAMPOS_REGRA = {
     "fundamento",
     "interpretacao",
     "nao_interpretado",
+    "nota",
     "validado",
 }
 
@@ -144,6 +147,7 @@ def carregar(caminho: Path, data_publicacao: date | None = None) -> RegrasNorma:
                 padrao=bool(r.get("padrao", False)),
                 interpretacao=r.get("interpretacao"),
                 nao_interpretado=r.get("nao_interpretado"),
+                nota=r.get("nota"),
                 validado=bool(r.get("validado", False)),
             )
         )
@@ -172,6 +176,8 @@ def para_yaml(regras: RegrasNorma, cabecalho: str) -> str:
             d["interpretacao"] = r.interpretacao
         if r.nao_interpretado:
             d["nao_interpretado"] = r.nao_interpretado
+        if r.nota:
+            d["nota"] = r.nota
         d["validado"] = r.validado
         return d
 
