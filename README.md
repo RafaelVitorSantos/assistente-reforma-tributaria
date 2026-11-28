@@ -38,3 +38,19 @@ npm test && npm run lint && npm run typecheck
 ```
 
 Com GNU make: `make up`, `make test`, `make lint` (veja `make help`).
+
+## Embeddings
+
+Padrão: **Voyage via API** (`voyage-4`, 1024 dimensões). Preencha `VOYAGE_API_KEY` no `.env`.
+
+Alternativa local, sem API externa: **BGE-M3** (mesma dimensão, mas a imagem da API fica ~2 GB maior e,
+sem GPU, a ingestão é mais lenta):
+
+```bash
+EMBEDDING_PROVIDER=local
+EMBEDDING_MODEL=BAAI/bge-m3
+```
+
+Trocar de provedor exige reembutir a base inteira: os vetores de um modelo não servem ao outro.
+Detalhes e trade-offs (inclusive o envio das perguntas à Voyage) em
+[docs/adr/0005](docs/adr/0005-provedor-de-embeddings.md).

@@ -18,10 +18,12 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     llm_model: str = "claude-sonnet-5-5"
 
-    embedding_provider: str = "local"
-    embedding_model: str = "BAAI/bge-m3"
+    # Ver docs/adr/0005-provedor-de-embeddings.md. "local" = BGE-M3 (alternativa, sem API externa).
+    embedding_provider: Literal["voyage", "local"] = "voyage"
+    embedding_model: str = "voyage-4"
     # Precisa casar com a coluna `trecho.embedding vector(N)` da migration 0001.
     embedding_dim: int = 1024
+    voyage_api_key: SecretStr | None = None
 
     cors_origins: list[str] = ["http://localhost:3001"]
 
