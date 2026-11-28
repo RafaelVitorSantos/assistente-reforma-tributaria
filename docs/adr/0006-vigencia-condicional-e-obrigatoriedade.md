@@ -1,0 +1,92 @@
+# ADR 0006 — Vigência condicional (CRT × modelo) e obrigatoriedade legal × vigência técnica
+
+- **Status:** aceito (decisões do especialista em 2026-11-28); tabelas implementadas no passo de ingestão das NTs/atos
+- **Data:** 2026-11-28
+
+## Contexto
+
+1. As regras de validação das NTs têm datas de produção diferentes **por regime do emitente (CRT)**.
+   Exemplo: até a v1.51 da NT 2025.002, a UB12-10 entrava em produção em 03/08/2026 para CRT 3 e em
+   04/01/2027 para CRT 1, 2 e 4. Uma data única por regra não representa isso.
+2. A data em que a **lei** obriga um documento (Atos Conjuntos RFB/CGIBS) e a data em que o **sistema**
+   passa a rejeitar (cronograma da NT) são fatos diferentes, de fontes diferentes, e podem divergir:
+
+   | NF-e do Simples Nacional | Obrigatoriedade legal | Vigência técnica (UB12-10, CRT 1/2/4) |
+   |---|---|---|
+   | até a NT v1.51 | 01/01/2027 (Ato Conjunto 4/2026, § 1º) | 04/01/2027 |
+   | NT v1.52 e v1.53 | 01/01/2027; **01/03/2027** desde o Ato Conjunto 7/2026 (DOU 13/11/2026) | "implementação futura para produção" (sem data; vale também para CRT 3) |
+
+   Na v1.52 a observação com 04/01/2027 aparece **riscada em vermelho**, que é como a NT marca o texto
+   removido.
+
+## Decisões
+
+### 1. `regra_validacao.vigencia_inicio` = data de produção para o **CRT 3 (Regime Normal)**
+Vira **anulável**: quando a própria NT diz "implementação futura", não há data. Migration no passo das NTs.
+
+### 2. Exceções em tabela relacional, com o schema garantido pelo banco (não texto livre em `metadados`)
+
+```sql
+CREATE TABLE regra_vigencia (
+    regra_validacao_id  bigint   NOT NULL REFERENCES regra_validacao(id),
+    crt                 smallint NOT NULL CHECK (crt IN (1, 2, 3, 4)),
+    modelo              smallint NOT NULL CHECK (modelo IN (55, 65)),
+    situacao            text     NOT NULL CHECK (situacao IN ('definida', 'implementacao_futura', 'incerta')),
+    vigencia_inicio     date,    -- produção
+    vigencia_fim        date,    -- exclusivo
+    homologacao_inicio  date,
+    trecho_id           bigint   REFERENCES trecho(id),   -- observação da NT que fundamenta a data
+    PRIMARY KEY (regra_validacao_id, crt, modelo),
+    CHECK ((situacao = 'definida') = (vigencia_inicio IS NOT NULL)),
+    CHECK (vigencia_fim IS NULL OR vigencia_fim > vigencia_inicio)
+);
+```
+
+- **Mapeamento explícito:** toda regra ingerida tem **as 8 linhas** (CRT 1, 2, 3, 4 × modelos 55, 65).
+  Linha ausente é erro de ingestão, não "herda o padrão". Um teste de pipeline garante isso.
+- `situacao` separa dois casos: a NT diz que **não há data** (`implementacao_futura`) ou o parser **não
+  conseguiu determinar** a data (`incerta`, que equivale a `vigencia_incerta = true` e entra na fila de
+  revisão).
+- **CRT 2 (Simples, excesso de sublimite):** se a NT não citar o CRT 2 explicitamente, `situacao = 'incerta'`.
+  O parser não estende ao CRT 2 uma data dada para "Simples Nacional" de forma genérica.
+
+### 3. Obrigatoriedade legal separada da vigência técnica
+
+```sql
+CREATE TABLE obrigatoriedade_emissao (
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    documento_id    bigint   NOT NULL REFERENCES documento_fonte(id),  -- o ato (tipo = 'ato')
+    trecho_id       bigint   NOT NULL REFERENCES trecho(id),            -- dispositivo citável
+    modelo          smallint NOT NULL,
+    crt             smallint NOT NULL CHECK (crt IN (1, 2, 3, 4)),
+    condicao        text     NOT NULL DEFAULT 'geral'
+                        CHECK (condicao IN ('geral', 'monofasica', 'nao_contribuinte_icms')),
+    vigencia_inicio date     NOT NULL,      -- início da obrigatoriedade
+    vigencia_fim    date,
+    vigencia        daterange GENERATED ALWAYS AS (daterange(vigencia_inicio, vigencia_fim, '[)')) STORED
+);
+```
+
+- O § 1º "optantes pelo Simples Nacional" vira linhas para **CRT 1, 2 e 4**, e o caput vira linhas para o
+  CRT 3. *(Equivalência Simples ⇒ CRT 1/2/4 a confirmar pelo especialista.)*
+- Quando um ato altera outro (o 7/2026 altera o 4/2026), aplica-se o versionamento normal: a linha antiga
+  tem `vigencia_fim` = data de efeitos do ato alterador e a nova começa nela. O histórico é preservado, e
+  "mudar a data de referência muda a resposta".
+
+### 4. Quem usa o quê
+- **Validador (Fase 3):** usa **só a vigência técnica** (`regra_vigencia`) pelo CRT e modelo do XML. É o
+  que a SEFAZ aplica.
+- **Chat (Fase 2):** a ferramenta devolve **as duas** vigências quando ambas existem para a mesma
+  pergunta, e o system prompt manda mostrar as duas e **sinalizar a divergência** ("a lei obriga a partir
+  de X, mas a rejeição técnica só entra em produção em Y" ou "ainda não tem data").
+- **Eval:** perguntas `rt-003` e `rt-004` cobrem esse caso em duas datas de referência.
+
+### 5. Requisito para o parser de NT
+O texto **vermelho e riscado** nos PDFs das NTs é a redação removida naquela versão. O parser descarta
+esse texto (detecção por cor do caractere + linha horizontal sobre a palavra, via pdfplumber). Se ele
+fosse lido como texto normal, a regra misturaria a data antiga com a nova.
+
+## Consequências
+- Mais trabalho de ingestão: cada regra tem 8 linhas de vigência e cada inciso de ato vira linhas por CRT.
+- Em troca, perguntas como "o Simples já é obrigado?" passam a ter uma resposta auditável, e a
+  divergência fica explícita em vez de escondida.

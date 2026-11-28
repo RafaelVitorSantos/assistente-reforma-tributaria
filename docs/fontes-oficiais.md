@@ -35,7 +35,15 @@ ele as descobre sempre na fonte.
   Produção **por grupo de regras** (ex.: v1.52 "alteração da data de implantação da VC02-14 em Produção:
   de 05/10/2026 para 03/11/2026"). Ela é a fonte primária para o YAML de datas das regras.
 - **O cronograma varia por CRT**: a seção "Detalhamento do Cronograma" tem "Datas para CRT 3=Regime
-  Normal" e datas diferentes para o Simples Nacional/MEI (a partir de 04/01/2027).
+  Normal", e as observações de cada regra trazem as datas para os demais CRTs. Na v1.53 o texto diz que
+  as orientações para CRT 1, 2 e 4 e para a monofásica "serão publicadas em NT futura". As observações
+  "a partir de 04/01/2027" para CRT 1/2/4 existiram da v1.30 até a v1.51 e aparecem **riscadas** na
+  v1.52. Detalhes e modelagem no ADR 0006.
+- **Texto removido aparece em vermelho e riscado** no PDF (cor do caractere `(0.933, 0, 0)` + linha
+  horizontal sobre a palavra). O `pypdf` extrai esse texto como se fosse normal. O parser usa
+  `pdfplumber` e descarta o texto riscado.
+- **UB12-10** (grupo IBSCBS obrigatório), situação na v1.53: homologação para CRT 3 desde 01/07/2026;
+  produção em "implementação futura", sem data.
 
 ## Tabelas do IT 2025.002
 - Mais recente: **IT 2025.002 v1.71** (30/10/2026, PDF de 13 páginas). A v1.70, de 01/10/2026, já
