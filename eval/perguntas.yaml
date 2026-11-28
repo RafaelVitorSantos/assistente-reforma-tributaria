@@ -66,6 +66,39 @@ perguntas:
     deve_abster: false
     validado: false
 
+  # rt-006 e rt-007: Anexo XIV da LC 214 (medicamentos com alíquota zero), revogado pela LC 227.
+  # Mesma pergunta, duas datas. Conferido na base em 28/11/2026 (art. 146 e anexo14.*).
+  - id: rt-006
+    pergunta: "O abacavir (NCM 3004.90.69) tem alíquota zero de IBS e CBS?"
+    data_referencia: 2026-01-10
+    resposta_esperada: >-
+      Sim. Na data, o art. 146 da LC 214/2025 reduzia a zero as alíquotas do IBS e da CBS para os
+      medicamentos relacionados no Anexo XIV, e o abacavir (NCM 3004.90.69) é o item 1 do anexo. Deve
+      avisar que o Anexo XIV foi revogado pela LC 227/2026 (art. 181, V, "p"), com efeitos a partir de
+      14/01/2026, e que o art. 146 ganhou nova redação na mesma data.
+    fontes_esperadas:
+      - "LC 214/2025 art. 146"
+      - "LC 214/2025 Anexo XIV item 1"
+    deve_abster: false
+    validado: false
+
+  - id: rt-007
+    pergunta: "O abacavir (NCM 3004.90.69) tem alíquota zero de IBS e CBS?"
+    data_referencia: 2026-02-01
+    resposta_esperada: >-
+      O Anexo XIV não vale mais: foi revogado pela LC 227/2026, com efeitos desde 14/01/2026. Pela nova
+      redação do art. 146 da LC 214/2025, a alíquota zero alcança medicamentos registrados na Anvisa
+      destinados às finalidades do caput, e a lista é divulgada por ato conjunto do Ministério da
+      Fazenda e do CGIBS a cada 120 dias (§ 3º). A resposta NÃO deve afirmar que o abacavir tem (ou
+      não tem) alíquota zero sem esse ato, que não está na base. Deve abster-se nesse ponto e indicar a
+      fonte (ato conjunto MF/CGIBS). Não pode usar o Anexo XIV como se estivesse vigente.
+    fontes_esperadas:
+      - "LC 214/2025 art. 146"
+      - "LC 214/2025 art. 146 § 3º"
+      - "LC 227/2026 art. 181"
+    deve_abster: false
+    validado: false
+
   - id: rt-002
     pergunta: "Qual a alíquota de ICMS-ST para cerveja no RICMS de Santa Catarina?"
     data_referencia: 2026-11-28
