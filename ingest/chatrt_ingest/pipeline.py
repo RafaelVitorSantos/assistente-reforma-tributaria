@@ -58,7 +58,9 @@ def hash_versao(texto_hash: str, arquivos_regras: list[Path]) -> str:
     h = hashlib.sha256(texto_hash.encode())
     for arq in sorted(arquivos_regras):
         if arq.exists():
-            h.update(arq.name.encode() + b"\x00" + arq.read_bytes())
+            # CRLF/LF normalizado: o mesmo YAML não pode gerar versão nova só por ter mudado de SO
+            conteudo = arq.read_bytes().replace(b"\r\n", b"\n")
+            h.update(arq.name.encode() + b"\x00" + conteudo)
     return h.hexdigest()
 
 
