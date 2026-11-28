@@ -7,6 +7,7 @@ from pydantic import SecretStr
 from app.config import Settings
 from app.embeddings import EmbeddingProvider, ErroEmbedding, criar_provider
 from app.embeddings.base import lotes
+from app.embeddings.bge_m3_local import BgeM3LocalProvider
 from app.embeddings.voyage import MAX_ITENS_POR_LOTE, VoyageEmbeddingProvider
 
 
@@ -87,19 +88,55 @@ def test_identificador_inclui_provedor_modelo_e_dimensao() -> None:
 
 def test_factory_exige_chave_da_voyage() -> None:
     with pytest.raises(ErroEmbedding, match="VOYAGE_API_KEY"):
-        criar_provider(Settings(embedding_provider="voyage", voyage_api_key=None))
+        criar_provider(
+            Settings(embedding_provider="voyage", voyage_api_key=None, embedding_model=None)
+        )
 
 
-def test_factory_cria_voyage_com_chave() -> None:
-    p = criar_provider(Settings(embedding_provider="voyage", voyage_api_key=SecretStr("pa-teste")))
+def test_factory_cria_voyage_com_chave_e_modelo_padrao() -> None:
+    p = criar_provider(
+        Settings(
+            embedding_provider="voyage", voyage_api_key=SecretStr("pa-teste"), embedding_model=None
+        )
+    )
     assert p.identificador == "voyage/voyage-4@1024"
 
 
-def test_local_sem_sentence_transformers_explica_como_instalar() -> None:
-    try:
-        import sentence_transformers  # noqa: F401
-    except ImportError:
-        with pytest.raises(ErroEmbedding, match=r"\[local\]"):
-            criar_provider(Settings(embedding_provider="local", embedding_model="BAAI/bge-m3"))
-    else:
-        pytest.skip("sentence-transformers instalado; erro de extra ausente não se aplica")
+# ---- BGE-M3 (padrão) ----
+
+
+class ModeloFalso:
+    def __init__(self) -> None:
+        self.chamadas: list[dict[str, Any]] = []
+
+    def encode(self, textos: list[str], **kw: Any) -> list[list[float]]:
+        self.chamadas.append({"textos": textos, **kw})
+        return [[0.5] * 1024 for _ in textos]
+
+
+def test_padrao_e_bge_m3_sem_chave_e_sem_carregar_o_modelo() -> None:
+    p = criar_provider(Settings(embedding_provider="bge_m3", embedding_model=None))
+    assert p.identificador == "bge_m3/BAAI/bge-m3@1024"
+    assert Settings(_env_file=None).embedding_provider == "bge_m3"  # type: ignore[call-arg]
+    assert p._st is None  # type: ignore[attr-defined]  # carregamento preguiçoso
+
+
+def test_bge_m3_normaliza_e_mascara_consulta() -> None:
+    modelo = ModeloFalso()
+    carregados: list[str] = []
+
+    def carregar(nome: str) -> ModeloFalso:
+        carregados.append(nome)
+        return modelo
+
+    p = BgeM3LocalProvider(carregar=carregar)
+    assert len(p.embutir_documentos(["art. 346", "CBS"])) == 2
+    p.embutir_consulta("nota do CPF 123.456.789-09")
+    assert carregados == ["BAAI/bge-m3"]  # carrega uma vez só
+    assert modelo.chamadas[0]["normalize_embeddings"] is True
+    assert modelo.chamadas[1]["textos"] == ["nota do CPF [CPF]"]
+
+
+def test_bge_m3_rejeita_outra_dimensao() -> None:
+    with pytest.raises(ErroEmbedding, match="1024"):
+        BgeM3LocalProvider(dimensao=768)

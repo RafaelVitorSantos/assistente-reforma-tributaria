@@ -24,9 +24,9 @@ class Settings(BaseSettings):
     llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
     llm_max_tokens: int = 64000
 
-    # Ver docs/adr/0005-provedor-de-embeddings.md. "local" = BGE-M3 (alternativa, sem API externa).
-    embedding_provider: Literal["voyage", "local"] = "voyage"
-    embedding_model: str = "voyage-4"
+    # Ver docs/adr/0005-provedor-de-embeddings.md. Padrão: BGE-M3 local (sem chave); Voyage é opção.
+    embedding_provider: Literal["bge_m3", "voyage"] = "bge_m3"
+    embedding_model: str | None = None  # vazio = padrão do provedor (BAAI/bge-m3 | voyage-4)
     # Precisa casar com a coluna `trecho.embedding vector(N)` da migration 0001.
     embedding_dim: int = 1024
     voyage_api_key: SecretStr | None = None

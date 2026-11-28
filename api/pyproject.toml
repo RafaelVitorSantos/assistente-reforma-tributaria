@@ -16,11 +16,11 @@ dependencies = [
     "anthropic>=2.14",
     "claude-agent-sdk>=0.2",
     "jsonschema>=4.23",
+    # Embeddings padrão (BGE-M3 local). No Docker/CI, o torch vem do índice CPU (sem CUDA).
+    "sentence-transformers>=3.0",
 ]
 
 [project.optional-dependencies]
-# Alternativa de embeddings sem API externa (BGE-M3). Puxa torch (~2 GB): fora da imagem padrão.
-local = ["sentence-transformers>=3.0"]
 dev = [
     "pytest>=8.3",
     "httpx2",  # cliente do starlette.testclient (httpx puro está depreciado)

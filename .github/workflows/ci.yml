@@ -35,6 +35,8 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: api/pyproject.toml
+      # torch só de CPU (sentence-transformers/BGE-M3): evita ~2 GB de CUDA do PyPI
+      - run: pip install torch --index-url https://download.pytorch.org/whl/cpu
       - run: pip install -e ".[dev]" -e "../ingest[dev]"
       - run: ruff check . ../ingest
       - run: ruff format --check . ../ingest

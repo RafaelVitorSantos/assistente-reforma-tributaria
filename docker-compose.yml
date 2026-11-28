@@ -36,6 +36,9 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chatrt}:${POSTGRES_PASSWORD:-chatrt}@postgres:5432/${POSTGRES_DB:-chatrt}
     ports:
       - "${API_HOST_PORT:-8000}:8000"
+    volumes:
+      # cache do modelo de embeddings BGE-M3 (baixado no 1º uso; sobrevive a rebuilds)
+      - hfcache:/home/chatrt/.cache/huggingface
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -57,3 +60,4 @@ services:
 
 volumes:
   pgdata:
+  hfcache:
