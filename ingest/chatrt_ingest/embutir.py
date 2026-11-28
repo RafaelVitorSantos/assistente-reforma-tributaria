@@ -40,7 +40,8 @@ def embutir_pendentes(engine: Engine, provider: EmbeddingProvider, lote: int = 2
                 SELECT t.id, d.identificador, t.caminho_hierarquico, t.contexto, t.texto,
                        t.metadados->>'redacao' AS redacao
                 FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
-                WHERE t.embedding IS NULL OR t.embedding_modelo <> :m
+                -- só versões ativas: versões substituídas não entram na busca, não gastam CPU/API
+                WHERE d.status = 'ativo' AND (t.embedding IS NULL OR t.embedding_modelo <> :m)
                 ORDER BY t.id LIMIT :n
                 """),
                 {"m": provider.identificador, "n": lote},

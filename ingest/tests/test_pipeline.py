@@ -179,3 +179,27 @@ def test_texto_para_embedding_marca_redacao_anterior() -> None:
         "§ 4º …",
         "[redação anterior, não mais vigente]",
     ]
+
+
+def test_embutir_ignora_versoes_substituidas(banco_limpo: Engine, tmp_path: Path) -> None:
+    _ingerir(banco_limpo)
+    yaml_editado = tmp_path / "lc214.yaml"
+    yaml_editado.write_text(
+        LC214.arquivo_vigencia.read_text(encoding="utf-8").replace(
+            "validado: false", "validado: true", 1
+        ),
+        encoding="utf-8",
+    )
+    nova = ingerir_lei(
+        banco_limpo,
+        replace(LC214, vigencia=yaml_editado),
+        (FIXTURES / "lc214_recorte.html").read_bytes(),
+        baixar_fn=_baixar_fake,
+    )
+    assert embutir_pendentes(banco_limpo, ProviderFalso(), lote=500) == nova.trechos
+    with banco_limpo.connect() as c:
+        pendentes_antigos = c.execute(
+            text("""SELECT count(*) FROM trecho t JOIN documento_fonte d
+            ON d.id = t.documento_id WHERE d.status = 'substituido' AND t.embedding IS NULL""")
+        ).scalar()
+        assert pendentes_antigos > 0  # a versão antiga ficou sem vetor, de propósito
