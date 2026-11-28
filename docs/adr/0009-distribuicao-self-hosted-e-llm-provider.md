@@ -35,9 +35,10 @@ reproduzível.
 4. **Modo `api`:**
    - Streaming com `eager_input_streaming` nas ferramentas, e a entrada é validada por nós contra o
      JSON Schema antes de executar.
-   - `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`): numa recusa de política, o
-     servidor refaz a chamada em outro modelo adequado. Pode ser desligado se preferir que a recusa
-     simplesmente pare.
+   - **Sem fallback de recusa** (revisto em 28/11/2026). Uma recusa de política encerra a resposta e é
+     registrada no log (modelo + categoria), sem tentar outro modelo. Assim o eval segue comparável:
+     toda resposta vem do mesmo modelo. Parâmetro desligado (`fallbacks`):
+     <https://platform.claude.com/docs/en/build-with-claude/refusals-and-fallback>.
    - Sem `temperature` e sem `tool_choice` forçado (os modelos atuais rejeitam).
    - `cache_control` automático, porque system prompt e ferramentas são estáveis.
 5. **Validação comum das ferramentas** (`executar_ferramenta`): a entrada vem do modelo e é dado não
@@ -46,8 +47,9 @@ reproduzível.
 6. **Histórico no modo `agent_sdk`:** o SDK não aceita turnos anteriores do assistente como entrada,
    então o histórico vai como transcrição no prompt. Retomar a sessão do SDK (`resume`) fica como
    otimização futura.
-7. **CI:** testes dos dois modos com clientes falsos, mais um smoke test real do modo `api` que só
-   roda se o segredo `ANTHROPIC_API_KEY` estiver cadastrado no repositório.
+7. **CI:** testes dos dois modos com clientes falsos. O smoke test real do modo `api` existe
+   (`-m llm_real`), mas fica **pulado no CI por enquanto** (decisão de 28/11/2026): o workflow não
+   injeta a chave.
 8. **Fase 5 revista:** saem a demo pública, o modo BYOK e o limite por IP. Entram um GIF ou vídeo de
    demonstração e capturas de tela no README (`docs/backlog.md`).
 

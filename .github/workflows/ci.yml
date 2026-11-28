@@ -41,10 +41,8 @@ jobs:
       - run: mypy
       - run: mypy
         working-directory: ingest
+      # o smoke test real do modo api (-m llm_real) fica pulado por enquanto: não injetamos a chave
       - run: pytest -q
-        env:
-          # smoke test real do modo api (pulado se o segredo não estiver cadastrado)
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       - run: pytest -q -m "not corpus_real"
         working-directory: ingest
 
