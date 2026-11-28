@@ -25,10 +25,11 @@ docker compose up -d --build  # postgres → migrate → api → web
 ## Desenvolvimento local
 
 ```bash
-# API (Python 3.12+), com o postgres do compose de pé
+# API + ingest (Python 3.12+) no mesmo ambiente, com o postgres do compose de pé
 cd api
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"   # Windows: .venv\Scripts\pip
+python -m venv .venv && .venv/bin/pip install -e ".[dev]" -e "../ingest[dev]"   # Windows: .venv\Scripts\pip
 REQUIRE_DB=1 .venv/bin/pytest -q
+(cd ../ingest && ../api/.venv/bin/pytest -q)   # parsers (fixtures reais em ingest/tests/fixtures)
 .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy
 .venv/bin/uvicorn app.main:app --reload
 
