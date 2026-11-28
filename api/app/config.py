@@ -15,8 +15,14 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+psycopg://chatrt:chatrt@localhost:5433/chatrt"
 
+    # LLM (ADR 0009). agent_sdk = assinatura do Claude Code via CLAUDE_CODE_OAUTH_TOKEN (padrão,
+    # uso pessoal self-hosted); api = ANTHROPIC_API_KEY (CI e quem preferir pagar por uso).
+    llm_provider: Literal["agent_sdk", "api"] = "agent_sdk"
+    claude_code_oauth_token: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
     llm_model: str = "claude-sonnet-5-5"
+    llm_effort: Literal["low", "medium", "high", "xhigh", "max"] = "medium"
+    llm_max_tokens: int = 64000
 
     # Ver docs/adr/0005-provedor-de-embeddings.md. "local" = BGE-M3 (alternativa, sem API externa).
     embedding_provider: Literal["voyage", "local"] = "voyage"

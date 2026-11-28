@@ -13,6 +13,9 @@ dependencies = [
     "alembic>=1.14",
     "pgvector>=0.3.6",
     "voyageai>=0.3",
+    "anthropic>=2.14",
+    "claude-agent-sdk>=0.2",
+    "jsonschema>=4.23",
 ]
 
 [project.optional-dependencies]
@@ -36,6 +39,7 @@ packages = ["app"]
 testpaths = ["tests"]
 markers = [
     "integracao: requer PostgreSQL (TEST_DATABASE_URL); pulado se indisponível, exceto com REQUIRE_DB=1",
+    "llm_real: chama a API da Anthropic de verdade (só com ANTHROPIC_API_KEY no ambiente)",
 ]
 filterwarnings = [
     "error::DeprecationWarning:app.*",
