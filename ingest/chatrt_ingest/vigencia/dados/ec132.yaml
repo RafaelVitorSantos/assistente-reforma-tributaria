@@ -1,5 +1,5 @@
-# RASCUNHO gerado em 28/11/2026 a partir de https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm (art23).
-# Nada aqui vale como verdade até o especialista revisar e marcar `validado: true`.
+# Gerado em 28/11/2026 a partir de https://www.planalto.gov.br/ccivil_03/constituicao/emendas/emc/emc132.htm (art23).
+# Art. 23 VALIDADO pelo especialista em 28/11/2026 ("em AAAA" = 1º/1/AAAA).
 # Seletores: art58 (artigo inteiro) | art58:caput | art60.par3 | !exclusão | * (demais).
 # inicio: data AAAA-MM-DD ou 'publicacao' (data da publicação no DOU).
 norma: EC 132/2023
@@ -12,20 +12,20 @@ regras:
   - art3
   - art11
   fundamento: em 2027, em relação aos arts. 3º e 11;
-  interpretacao: “em 2027” interpretado como 1º/1/2027 — confirmar
-  validado: false
+  interpretacao: “em 2027” = 1º/1/2027 (validado pelo especialista em 28/11/2026)
+  validado: true
 - id: art23.inc2
   inicio: 2033-01-01
   seletores:
   - art4
   - art5
   fundamento: em 2033, em relação aos arts. 4º e 5º; e
-  interpretacao: “em 2033” interpretado como 1º/1/2033 — confirmar
-  validado: false
+  interpretacao: “em 2033” = 1º/1/2033 (mesma leitura do inciso I, validada em 28/11/2026)
+  validado: true
 - id: art23.inc3
   inicio: publicacao
   padrao: true
   seletores:
   - '*'
   fundamento: na data de sua publicação, em relação aos demais dispositivos.
-  validado: false
+  validado: true

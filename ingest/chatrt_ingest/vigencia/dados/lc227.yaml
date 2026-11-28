@@ -23,6 +23,10 @@ regras:
     Lei Complementar; e
   nao_interpretado: 'data não interpretada: a partir da data da eleição do Presidente do CGIBS, prevista
     no inciso III do § 1º do art. 483 da Lei Complementar nº 214, de 16 de janeiro de 2025'
+  nota: >-
+    vigencia_incerta por decisão do especialista (28/11/2026). Data candidata: 10/03/2026, eleição
+    publicada na Portaria CGIBS 1/2026, com mandato até 31/03/2027. Porém a imprensa descreve a
+    presidência como interina, com o mandato efetivo em 2027. Ambíguo; aguarda revisão de especialista.
   validado: false
 - id: art182.inc3
   inicio: publicacao
