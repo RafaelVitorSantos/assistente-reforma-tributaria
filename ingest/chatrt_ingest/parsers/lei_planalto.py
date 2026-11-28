@@ -46,6 +46,7 @@ TipoAnotacao = Literal[
     "vigencia",
     "producao_efeitos",
     "vetado",
+    "promulgacao",
     "outro",
 ]
 
@@ -88,6 +89,7 @@ class NormaParseada:
     ementa: str | None
     dispositivos: list[Dispositivo]
     avisos: list[str]
+    data_publicacao: date | None = None  # 1ª publicação no DOU ("Este texto não substitui…")
 
     def por_chave(self) -> dict[str, Dispositivo]:
         return {d.chave: d for d in self.dispositivos}
@@ -158,6 +160,11 @@ _LINKS_ANOTACAO = {
 }
 _ASPAS_ABRE = "“\"'«"
 _ASPAS_FECHA = "”\"'»"
+_RX_DOU = re.compile(
+    r"publicad[oa]\s+no\s+D\.?\s*O\.?\s*U\.?\s*(?:de\s*)?(?P<d>\d{1,2})\.(?P<m>\d{1,2})\.(?P<a>\d{4})",
+    re.I,
+)
+_RX_RESTO_DE_VETO = re.compile(r"[\s.;:,–—-]*(?:\(?\s*VETAD[OA]\s*\)?)?[\s.;:,]*")
 _RX_FECHA_CITACAO = re.compile(r"[”\"]\s*(?:\((?:NR|AC)\))?\s*$|\((?:NR|AC)\)\s*$")
 _RX_REF_NORMA_ANEXO = re.compile(r"^\(\s*(?:Lei|Lei Complementar|Decreto|Emenda)[^()]*\)$", re.I)
 _SO_RETICENCIAS = re.compile(r"^[\s.…_\-–—”\"]*(?:\((?:NR|AC)\))?[\s.”\"]*$")
@@ -277,6 +284,8 @@ def _anotacao(corpo: str, href: str | None) -> Anotacao:
         tipo = "producao_efeitos"
     elif base.startswith("vetad"):
         tipo = "vetado"
+    elif base.startswith("promulgac"):
+        tipo = "promulgacao"  # "(Promulgação partes vetadas)": veto derrubado
     else:
         tipo = "outro"
     m = _RX_NORMA.search(c)
@@ -298,13 +307,16 @@ def _ler_bloco(p: HtmlElement) -> _Bloco:
     anotacoes: list[Anotacao] = []
     hrefs_por_texto: list[tuple[str, str | None]] = []
     for texto, eh_riscado, link in _segmentos(p):
-        if eh_riscado:
-            risc_partes.append(texto)
-            continue
+        # Link de anotação ("Produção de efeitos", "Vigência") às vezes vem riscado na página
+        # multivigente: continua sendo anotação, não redação anterior.
         rotulo_link = _sem_acento(_norm(texto)).lower().strip(" .")
         if link and rotulo_link in _LINKS_ANOTACAO:
-            tipo = _LINKS_ANOTACAO[rotulo_link]
-            anotacoes.append(Anotacao(tipo, _norm(texto), None, link))  # type: ignore[arg-type]
+            nova = Anotacao(_LINKS_ANOTACAO[rotulo_link], _norm(texto), None, link)  # type: ignore[arg-type]
+            if nova not in anotacoes:
+                anotacoes.append(nova)
+            continue
+        if eh_riscado:
+            risc_partes.append(texto)
             continue
         vig_partes.append(texto)
         hrefs_por_texto.append((texto, link))
@@ -323,6 +335,8 @@ def _ler_bloco(p: HtmlElement) -> _Bloco:
 
     riscado = _norm("".join(risc_partes))
     riscado = _norm(_RX_ANOT.sub(" ", riscado))
+    if _RX_RESTO_DE_VETO.fullmatch(_corpo_sem_rotulo(riscado)):
+        riscado = ""  # "X -." / "X - (VETADO);": resto de veto (derrubado depois), sem conteúdo
     ancora = next((a.get("name") for a in p.iter("a") if a.get("name")), None)
     alinhamento = (p.get("align") or "").lower()
     estilo = (p.get("style") or "").replace(" ", "").lower()
@@ -461,6 +475,9 @@ class _Parser:
         # Anexo que reproduz anexos de outra norma (ex.: Anexo XVIII da LC 214 -> anexos da LC 123)
         self.anexo_container: tuple[str, str, str] | None = None  # (token, nome, norma)
         self.anexos_vistos: set[str] = set()
+        self.anexo_anotacoes: list[Anotacao] = []
+        self.aguarda_aninhado = False
+        self.anexo_revogado = False
         self.anexo_cont = 0
         self.tabela_cont = 0
 
@@ -534,15 +551,20 @@ class _Parser:
         if not self.anexo:
             return
         self.tabela_cont += 1
-        linhas = [
-            _norm(" | ".join(_texto_el(td) for td in tr.iter("td", "th"))) for tr in tab.iter("tr")
-        ]
-        linhas = [linha for linha in linhas if linha.strip(" |")]
+        linhas: list[tuple[str, bool]] = []  # (texto, inteiramente riscada)
+        for tr in tab.iter("tr"):
+            celulas = list(tr.iter("td", "th"))
+            texto = _norm(" | ".join(_texto_el(td) for td in celulas))
+            if not texto.strip(" |"):
+                continue
+            segs = [(t, r) for c in celulas for t, r, _ in _segmentos(c) if t.strip()]
+            linhas.append((texto, bool(segs) and all(r for _, r in segs)))
         if not linhas:
             return
-        cabecalho = linhas[0]
+        cabecalho = linhas[0][0]
         tok, nome = self.anexo
-        for i, linha in enumerate(linhas[1:], start=1):
+        for i, (linha, riscada) in enumerate(linhas[1:], start=1):
+            revogada = riscada or self.anexo_revogado
             self._emitir(
                 Dispositivo(
                     chave=f"{tok}.t{self.tabela_cont}.l{i}",
@@ -550,8 +572,11 @@ class _Parser:
                     tipo="tabela_linha",
                     ordem=0,
                     rotulo=f"linha {i}",
-                    texto=linha,
+                    texto="" if revogada else linha,
                     contexto=f"{nome} › {cabecalho}",
+                    anotacoes=list(self.anexo_anotacoes),
+                    redacoes_anteriores=[linha] if revogada else [],
+                    revogado=revogada,
                     estrutura=dict(self.estrutura),
                 )
             )
@@ -559,6 +584,13 @@ class _Parser:
     def paragrafo(self, p: HtmlElement) -> None:
         b = _ler_bloco(p)
         texto = b.vigente
+        if self.anexo and not texto and b.anotacoes and not _RX_ANEXO.match(b.riscado):
+            # "(Vigência: 1º/1/2027 a 31/12/2028)" vale para as tabelas seguintes do anexo, até a
+            # próxima anotação de vigência (cada período tem a sua tabela).
+            if any(a.tipo == "vigencia" for a in b.anotacoes):
+                self.anexo_anotacoes = [a for a in self.anexo_anotacoes if a.tipo != "vigencia"]
+            self.anexo_anotacoes.extend(b.anotacoes)
+            return
         if not texto and not b.riscado:
             return
 
@@ -566,18 +598,26 @@ class _Parser:
         # Um "ANEXO" dentro de citação aberta é anexo da norma citada (ex.: LC 227 reescrevendo
         # anexos da LC 214), não início dos anexos da própria norma.
         anexo_citado = self.citando and not self.cit_fechada
-        if (m := _RX_ANEXO.match(texto)) and not anexo_citado:
+        m = _RX_ANEXO.match(texto) or (None if texto else _RX_ANEXO.match(b.riscado))
+        if m and not anexo_citado:
+            self.anexo_revogado = not texto  # "ANEXO XIV" riscado + "(Revogado pela LC 227…)"
             self._descarregar_pendentes()
             self.citando = False
             self.encerrado = True
             num = m.group("n")
             tok_num = str(_romano(num)) if num[0] in "IVXLCDM" else "u"
-            if self.anexo_container:
+            if self.anexo_container and self.aguarda_aninhado:
+                # a referência "(Lei Complementar nº 123…)" vale só para o próximo ANEXO
+                self.aguarda_aninhado = False
                 ctok, cnome, cnorma = self.anexo_container
                 slug = re.sub(r"[^a-z0-9]+", "", _sem_acento(cnorma).lower().split("/")[0])
-                tok, nome = f"{ctok}.{slug}-anexo{tok_num}", f"{cnome} > {cnorma} {texto}"
+                tok, nome = (
+                    f"{ctok}.{slug}-anexo{tok_num}",
+                    f"{cnome} > {cnorma} {texto or b.riscado}",
+                )
             else:
-                tok, nome = f"anexo{tok_num}", texto
+                self.anexo_container = None
+                tok, nome = f"anexo{tok_num}", texto or b.riscado
             if tok in self.anexos_vistos:
                 k = 2
                 while f"{tok}~{k}" in self.anexos_vistos:
@@ -586,6 +626,7 @@ class _Parser:
                 tok = f"{tok}~{k}"
             self.anexos_vistos.add(tok)
             self.anexo = (tok, nome)
+            self.anexo_anotacoes = list(b.anotacoes)
             self.anexo_cont = 0
             self.tabela_cont = 0
             self.titulo_pendente = "anexo"
@@ -595,10 +636,15 @@ class _Parser:
                 mn = _RX_NORMA.search(texto)
                 tok, nome = self.anexo
                 self.anexo_container = (tok, nome, _abrev_norma(mn) if mn else texto.strip("() "))
+                self.aguarda_aninhado = True
                 return
-            if self.titulo_pendente == "anexo" and b.centralizado and texto:
+            nome_linha = texto or (b.riscado if self.anexo_revogado else "")
+            if self.titulo_pendente == "anexo" and b.centralizado and nome_linha:
                 tok, nome = self.anexo
-                self.anexo = (tok, f"{nome} – {texto}" if " – " not in nome else f"{nome} {texto}")
+                self.anexo = (
+                    tok,
+                    f"{nome} – {nome_linha}" if " – " not in nome else f"{nome} {nome_linha}",
+                )
                 return
             self.titulo_pendente = None
             if texto:
@@ -613,7 +659,7 @@ class _Parser:
                         rotulo=f"parágrafo {self.anexo_cont}",
                         texto=texto,
                         contexto=nome,
-                        anotacoes=b.anotacoes,
+                        anotacoes=b.anotacoes + self.anexo_anotacoes,
                         redacoes_anteriores=[b.riscado] if b.riscado else [],
                         estrutura=dict(self.estrutura),
                     )
@@ -881,4 +927,7 @@ def parse_planalto(conteudo: bytes) -> NormaParseada:
             parser.tabela(el)
     dispositivos, avisos = parser.resultado()
     tipo, numero, data, ementa = _cabecalho(textos_iniciais)
-    return NormaParseada(tipo, numero, data, ementa, dispositivos, avisos)
+    # a 1ª ocorrência é a publicação original (as seguintes são republicações / partes vetadas)
+    dou = _RX_DOU.search(_norm(_texto_el(doc)))
+    publicacao = date(int(dou["a"]), int(dou["m"]), int(dou["d"])) if dou else None
+    return NormaParseada(tipo, numero, data, ementa, dispositivos, avisos, publicacao)

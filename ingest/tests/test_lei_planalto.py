@@ -10,6 +10,10 @@ import pytest
 from chatrt_ingest.parsers import NormaParseada, parse_planalto
 
 FIXTURES = Path(__file__).parent / "fixtures"
+CORPUS = os.environ.get("CHATRT_CORPUS_DIR")
+corpus_real_skip = pytest.mark.skipif(
+    not CORPUS, reason="defina CHATRT_CORPUS_DIR com os HTMLs completos"
+)
 
 
 @pytest.fixture(scope="module")
@@ -30,6 +34,21 @@ def test_cabecalho(lc214: NormaParseada, ec132: NormaParseada) -> None:
     assert lc214.ementa is not None and lc214.ementa.startswith("Institui o Imposto sobre Bens")
     assert (ec132.tipo, ec132.numero, ec132.data) == ("ec", "132", date(2023, 12, 20))
     assert ec132.ementa == "Altera o Sistema Tributário Nacional."
+
+
+@pytest.mark.corpus_real
+@corpus_real_skip
+@pytest.mark.parametrize(
+    ("arquivo", "publicacao"),
+    [
+        ("lcp214.htm", date(2025, 1, 16)),
+        ("lcp227.htm", date(2026, 1, 14)),
+        ("emc132.htm", date(2023, 12, 21)),
+    ],
+)
+def test_data_de_publicacao_no_dou(arquivo: str, publicacao: date) -> None:
+    n = parse_planalto((Path(str(CORPUS)) / arquivo).read_bytes())
+    assert n.data_publicacao == publicacao
 
 
 def test_recortes_nao_geram_avisos(lc214: NormaParseada, ec132: NormaParseada) -> None:
@@ -175,10 +194,7 @@ def test_assinatura_encerra_artigos(lc214: NormaParseada) -> None:
 
 # ---- documentos completos (opcional) ----
 
-CORPUS = os.environ.get("CHATRT_CORPUS_DIR")
-corpus_real = pytest.mark.skipif(
-    not CORPUS, reason="defina CHATRT_CORPUS_DIR com os HTMLs completos"
-)
+corpus_real = corpus_real_skip
 
 
 def _artigos_proprios(n: NormaParseada) -> list[int]:
