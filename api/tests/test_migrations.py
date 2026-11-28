@@ -167,3 +167,29 @@ def test_downgrade_e_upgrade_sao_reversiveis(banco_migrado: Engine, banco_url: s
     cfg = alembic_config(banco_url)
     command.downgrade(cfg, "base")
     command.upgrade(cfg, "head")
+
+
+def test_regra_sem_inicio_nao_parece_vigente(conn: Connection) -> None:
+    """'Implementação futura' (início NULL) gera intervalo VAZIO, não ilimitado à esquerda."""
+    doc = _documento(conn, "NT 2025.002", "1.53")
+    rid = conn.execute(
+        text("""INSERT INTO regra_validacao (nt_id, codigo, descricao, vigencia_inicio)
+                VALUES (:d, 'UB12-10', 'Grupo IBSCBS', NULL) RETURNING id"""),
+        {"d": doc},
+    ).scalar_one()
+    conn.execute(
+        text("""INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, fonte)
+                VALUES (:r, 3, 55, 'implementacao_futura', 'observacao')"""),
+        {"r": rid},
+    )
+    for tabela in ("regra_validacao", "regra_vigencia"):
+        vigente = conn.execute(
+            text(f"SELECT count(*) FROM {tabela} WHERE vigencia @> DATE '2020-01-01'")
+        ).scalar()
+        assert vigente == 0, tabela
+    with pytest.raises(IntegrityError):  # definida exige data (e data exige precisão)
+        conn.execute(
+            text("""INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, fonte)
+                    VALUES (:r, 1, 55, 'definida', 'padrao')"""),
+            {"r": rid},
+        )
