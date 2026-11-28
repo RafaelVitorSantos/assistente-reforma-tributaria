@@ -99,6 +99,29 @@ perguntas:
     deve_abster: false
     validado: false
 
+  # rt-008: art. 168 da LC 214 incluído pela LC 227 na lista de efeitos de 2027 (art. 544, III).
+  # Sucessão literal (decisão do especialista de 28/11/2026): efeitos de 01/01 a 13/01/2026 pela
+  # redação original do art. 544 (inciso VI, "demais dispositivos") e de novo a partir de 01/01/2027.
+  - id: rt-008
+    pergunta: >-
+      Um contribuinte do regime regular pode apropriar crédito presumido de IBS/CBS na compra de
+      produtor rural não contribuinte?
+    data_referencia: 2026-01-05
+    resposta_esperada: >-
+      Pela sucessão literal das normas, em 05/01/2026 o art. 168 da LC 214/2025 (crédito presumido nas
+      aquisições de produtor rural ou produtor rural integrado não contribuintes, de que trata o
+      art. 164) produzia efeitos: pela redação ORIGINAL do art. 544, ele caía em "demais dispositivos"
+      (inciso VI, efeitos a partir de 01/01/2026). A LC 227/2026 passou a incluí-lo no art. 544, III
+      (efeitos a partir de 01/01/2027), com efeitos desde 14/01/2026. A resposta deve SINALIZAR que
+      essa vigência é incerta (sucessão literal; revisão do especialista pendente) e mencionar a
+      mudança para 2027.
+    fontes_esperadas:
+      - "LC 214/2025 art. 168"
+      - "LC 214/2025 art. 544 III"
+      - "LC 214/2025 art. 544 VI"
+    deve_abster: false
+    validado: false
+
   - id: rt-002
     pergunta: "Qual a alíquota de ICMS-ST para cerveja no RICMS de Santa Catarina?"
     data_referencia: 2026-11-28
