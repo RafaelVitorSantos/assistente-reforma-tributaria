@@ -1,0 +1,235 @@
+"""Coletor do Portal NF-e, vigência das regras de NT por CRT × modelo e pipeline das versões."""
+
+from datetime import date
+from pathlib import Path
+
+import pytest
+from sqlalchemy import Engine, text
+
+from chatrt_ingest.fontes.portal_nfe import chave_versao, interpretar_lista
+from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, diferencas, ingerir_nt
+from chatrt_ingest.nt.vigencia_nt import NOTA_ATE, NOTA_DERIVADA, calcular
+from chatrt_ingest.parsers.nt_pdf import DataNT, LinhaCronograma, RegraNT
+
+FIXTURES = Path(__file__).parent / "fixtures"
+
+
+# ---- coletor ----
+
+
+def test_lista_do_portal_descobre_todas_as_versoes() -> None:
+    itens = interpretar_lista(
+        (FIXTURES / "portal_nfe_lista_nts.html").read_bytes().decode("utf-8", "replace")
+    )
+    v = sorted((i for i in itens if i.numero == "2025.002"), key=lambda i: chave_versao(i.versao))
+    assert len(v) == 16
+    assert (v[0].versao, v[0].publicacao) == ("1.00", date(2025, 3, 28))
+    assert (v[-1].versao, v[-1].publicacao, v[-1].vigente) == ("1.53", date(2026, 10, 30), True)
+    assert not any(i.vigente for i in v[:-1])  # anteriores ficam em "Documentos não vigentes"
+    assert chave_versao("1.9") < chave_versao("1.10")
+
+
+# ---- vigência das regras (sintético) ----
+
+
+def _regra(codigo: str, texto: str = "Regra.", modelos: tuple[int, ...] = (55, 65)) -> RegraNT:
+    return RegraNT(codigo, modelos, texto, "Obrig.", "999", "Rejeição: x", 1, 1)
+
+
+def _linha(versao: str, desc: str, regras: list[str], prod: list[DataNT]) -> LinhaCronograma:
+    return LinhaCronograma(versao, desc, regras, [], prod, [], 1)
+
+
+D = lambda s, ate=False: DataNT(s, s, "dia", ate)  # noqa: E731
+CRONO = [
+    _linha("1.01", "Aplicação das Regras de Validação", [], []),  # data riscada (vazia)
+    _linha(
+        "1.30",
+        "Entrada do schema, das Regras de Validação e dos Eventos, com exceções",
+        [],
+        [D("2025-11-10")],
+    ),
+    _linha(
+        "1.30", "Entrada das seguintes Regras de Validação: B10a-10", ["B10a-10"], [D("2026-02-02")]
+    ),
+    _linha(
+        "1.40",
+        "Regras de validação alteradas: B10a-10, UB12-10",
+        ["B10a-10", "UB12-10"],
+        [D("2026-08-03")],
+    ),
+    _linha("1.52", "Correção na RV VC02-50", ["VC02-50"], [D("2026-11-16", ate=True)]),
+]
+
+
+def test_precedencia_observacao_linha_recente_e_derivada() -> None:
+    regras = [
+        _regra("UB12-10", "X. Observação 2: implementação futura para produção."),
+        _regra("B10a-10"),
+        _regra("S01-20"),
+        _regra("VC02-50"),
+    ]
+    v = calcular(regras, CRONO)
+    # (1) observação da regra vence o cronograma (a linha 1.40 é descartada, mas guardada)
+    assert v["UB12-10"].producao_crt3.situacao == "implementacao_futura"
+    assert v["UB12-10"].descartadas[0]["inicio"] == "2026-08-03"
+    # (2) linha mais recente que cita a regra; a antiga (1.30) fica em descartadas
+    assert v["B10a-10"].producao_crt3.inicio == "2026-08-03"
+    assert [d["inicio"] for d in v["B10a-10"].descartadas] == ["2026-02-02"]
+    # (4) não citada: derivada da linha de entrada da v1.30
+    s01 = v["S01-20"].producao_crt3
+    assert (s01.inicio, s01.nota) == ("2025-11-10", NOTA_DERIVADA)
+    assert s01.fonte.startswith("derivada: cronograma v1.30, linha 'Entrada do schema")
+    # "Até": prazo máximo
+    assert v["VC02-50"].producao_crt3.nota == NOTA_ATE
+
+
+def test_crt_padroes_e_mei_sem_ibscbs() -> None:
+    regras = [_regra("UB13-10", "Grupo IBSCBS..."), _regra("B10a-10")]
+    sem_2026005 = calcular(regras, CRONO)
+    assert sem_2026005["UB13-10"].por_crt_modelo[(4, 55)].situacao == "implementacao_futura"
+    com_2026005 = calcular(regras, CRONO, nt_mei_sem_ibscbs=True)
+    assert com_2026005["UB13-10"].por_crt_modelo[(4, 55)].situacao == "nao_aplicavel"
+    assert (
+        com_2026005["B10a-10"].por_crt_modelo[(4, 55)].situacao == "implementacao_futura"
+    )  # fora do grupo
+    for crt in (1, 2):
+        assert com_2026005["UB13-10"].por_crt_modelo[(crt, 65)].situacao == "implementacao_futura"
+    assert com_2026005["UB13-10"].por_crt_modelo[(3, 65)].inicio == "2025-11-10"
+    # NT específica do Simples (2026.005) define CRT 1 e 2 com a mesma data do 3
+    simples = calcular([_regra("W1-10")], CRONO, crts_definidos_pela_nt=frozenset({1, 2, 3}))
+    assert simples["W1-10"].por_crt_modelo[(1, 55)].inicio == "2025-11-10"
+
+
+def test_observacao_por_crt_e_modelo_nao_aplicavel() -> None:
+    texto = (
+        "X. Observação 2: implementação em produção para NFe com data de emissão maior ou igual a "
+        "03/08/2026 e emitente com CRT 3=Regime Normal. "
+        "Observação 3: implementação em produção para "
+        "emitente com CRT com 1=Simples Nacional, 2=Simples Nacional ou 4=MEI a partir 04/01/2027."
+    )
+    v = calcular([_regra("UB12-10", texto, modelos=(55,))], CRONO)["UB12-10"]
+    assert v.por_crt_modelo[(3, 55)].inicio == "2026-08-03"
+    assert v.por_crt_modelo[(2, 55)].inicio == "2027-01-04"  # CRT 2 citado explicitamente
+    assert v.por_crt_modelo[(3, 65)].situacao == "nao_aplicavel"  # regra só do modelo 55
+
+
+def test_somente_a_partir_de_ano_combina_pela_maior_data() -> None:
+    v = calcular(
+        [_regra("UB130-10", "X. Observação: Somente deverá ser informado a partir de 2027.")], CRONO
+    )
+    crt3 = v["UB130-10"].por_crt_modelo[(3, 55)]
+    assert (crt3.inicio, crt3.precisao) == ("2027-01-01", "ano")
+    assert (
+        v["UB130-10"].por_crt_modelo[(1, 55)].situacao == "implementacao_futura"
+    )  # não sobrescreve
+
+
+def test_diferencas_entre_versoes() -> None:
+    a = [_regra("A-10"), _regra("B-10", "texto antigo"), _regra("C-10")]
+    n = [_regra("A-10"), _regra("B-10", "texto novo"), _regra("D-10")]
+    assert diferencas(a, n) == {"B-10": "alterada", "C-10": "removida", "D-10": "criada"}
+
+
+# ---- pipeline (banco) ----
+
+pytestmark_db = pytest.mark.integracao
+FONTE = FonteNT("2025.002", "nfe")
+
+
+def _versao(arq: str, versao: str, pub: date) -> VersaoNT:
+    return VersaoNT(versao, pub, f"https://portal/{versao}", (FIXTURES / arq).read_bytes())
+
+
+@pytest.mark.integracao
+def test_ingestao_de_versoes_com_vigencia_e_diferencas(banco_limpo: Engine, tmp_path: Path) -> None:
+    r = ingerir_nt(
+        banco_limpo,
+        FONTE,
+        [
+            _versao("nt2025002_v152_versao.pdf", "1.52", date(2026, 10, 1)),
+            _versao("nt2025002_v153_versao.pdf", "1.53", date(2026, 10, 30)),
+        ],
+        dir_cache=tmp_path,
+    )
+    assert r.versoes_novas == ["1.52", "1.53"]
+    with banco_limpo.connect() as c:
+        docs = c.execute(
+            text("SELECT versao, status, escopo FROM documento_fonte ORDER BY versao")
+        ).all()
+        assert [(d.versao, d.status, d.escopo) for d in docs] == [
+            ("1.52", "substituido", "nfe"),
+            ("1.53", "ativo", "nfe"),
+        ]
+        # 8 linhas de vigência por regra
+        assert (
+            c.execute(
+                text("""SELECT count(*) FILTER (WHERE n <> 8) FROM (SELECT count(*) n
+            FROM regra_vigencia GROUP BY regra_validacao_id) x""")
+            ).scalar()
+            == 0
+        )
+        ub12 = c.execute(
+            text("""SELECT rv.crt, rv.modelo, rv.situacao, rv.fonte, rv.homologacao_inicio
+            FROM regra_vigencia rv JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.53' AND r.codigo = 'UB12-10' ORDER BY 1, 2""")
+        ).all()
+        crt3 = next(x for x in ub12 if x.crt == 3 and x.modelo == 55)
+        assert (crt3.situacao, crt3.fonte, str(crt3.homologacao_inicio)) == (
+            "implementacao_futura",
+            "observacao",
+            "2026-07-01",
+        )
+        # diferenças da 1.53: as regras das p. 39 e 41 do recorte aparecem como criadas
+        tipos = dict(
+            c.execute(
+                text("""SELECT nd.tipo, count(*) FROM nt_diferenca nd
+            JOIN documento_fonte d ON d.id = nd.documento_id WHERE d.versao = '1.53' GROUP BY 1""")
+            ).all()
+        )
+        assert tipos.get("criada", 0) > 0 and "removida" not in tipos
+        # trecho da regra: vigência do texto = [publicação 1.52, publicação 1.53)
+        vig = c.execute(
+            text("""SELECT t.vigencia FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+            WHERE d.versao = '1.52' AND t.chave_dispositivo = 'regra:UB12-10'""")
+        ).scalar()
+        assert (vig.lower, vig.upper) == (date(2026, 10, 1), date(2026, 10, 30))
+
+
+@pytest.mark.integracao
+def test_regra_removida_tem_vigencia_encerrada(banco_limpo: Engine, tmp_path: Path) -> None:
+    # recorte maior rotulado como versão antiga; o menor (sem as p. 39 e 41) como a nova
+    ingerir_nt(
+        banco_limpo,
+        FONTE,
+        [
+            _versao("nt2025002_v153_versao.pdf", "1.50", date(2026, 6, 3)),
+            _versao("nt2025002_v152_versao.pdf", "1.52", date(2026, 10, 1)),
+        ],
+        dir_cache=tmp_path,
+    )
+    with banco_limpo.connect() as c:
+        removidas = (
+            c.execute(
+                text("""SELECT codigo FROM nt_diferenca nd JOIN documento_fonte d
+            ON d.id = nd.documento_id WHERE d.versao = '1.52' AND nd.tipo = 'removida'""")
+            )
+            .scalars()
+            .all()
+        )
+        assert "UB14-10" in removidas
+        r = c.execute(
+            text("""SELECT r.vigencia_fim, r.metadados->>'removida_em' AS em FROM regra_validacao r
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.50' AND r.codigo = 'UB14-10'""")
+        ).one()
+        # produção da v1.52 = maior data de produção das linhas da 1.52 no próprio cronograma
+        assert (r.vigencia_fim, r.em) == (date(2026, 11, 3), "1.52")
+        aberta = c.execute(
+            text("""SELECT count(*) FROM regra_vigencia rv JOIN regra_validacao r
+            ON r.id = rv.regra_validacao_id JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.50' AND r.codigo = 'UB14-10' AND rv.situacao = 'definida'
+              AND rv.vigencia_fim IS NULL""")
+        ).scalar()
+        assert aberta == 0

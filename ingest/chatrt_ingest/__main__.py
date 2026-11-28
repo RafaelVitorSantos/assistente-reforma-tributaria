@@ -4,6 +4,7 @@
     python -m chatrt_ingest ingerir [--fonte lc214 ...] [--arquivo pagina.htm]
     python -m chatrt_ingest embutir [--lote 256]
     python -m chatrt_ingest corpus            # ingere o corpus inicial na ordem certa e embute
+    python -m chatrt_ingest ingerir-nt [--nt 2025.002 ...]  # todas as versões, do Portal NF-e
 
 Lê DATABASE_URL / EMBEDDING_* / VOYAGE_API_KEY do .env (app.config).
 """
@@ -24,7 +25,9 @@ from sqlalchemy import Engine, create_engine
 
 from chatrt_ingest.embutir import embutir_pendentes
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
-from chatrt_ingest.fontes.planalto import baixar, salvar_bruto
+from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
+from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
+from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, ingerir_nt
 from chatrt_ingest.parsers import parse_planalto
 from chatrt_ingest.pipeline import ingerir_lei
 from chatrt_ingest.vigencia.rascunho import gerar_rascunho
@@ -89,6 +92,40 @@ def cmd_ingerir(args: argparse.Namespace) -> None:
             print(f"   aviso: {a}")
 
 
+FONTES_NT = {
+    # a NT 2026.005 (Simples Nacional) entra ANTES: define CRT 1/2 e o MEI sem grupo IBSCBS
+    "2026.005": FonteNT("2026.005", "nfe", frozenset({1, 2, 3})),
+    "2025.002": FonteNT("2025.002", "nfe", frozenset({3})),
+}
+
+
+def cmd_ingerir_nt(args: argparse.Namespace) -> None:
+    engine = _engine()
+    portal = PortalNFe()
+    itens = portal.listar()
+    for numero in sorted(args.nt or FONTES_NT, key=list(FONTES_NT).index):
+        fonte = FONTES_NT[numero]
+        versoes = []
+        for item in sorted(
+            (i for i in itens if i.numero == numero), key=lambda i: chave_versao(i.versao)
+        ):
+            destino = DIR_BRUTO / "portal_nfe" / f"nt{numero}_v{item.versao}.pdf"
+            if not destino.exists():
+                destino.parent.mkdir(parents=True, exist_ok=True)
+                destino.write_bytes(portal.baixar_pdf(item.url))
+            versoes.append(VersaoNT(item.versao, item.publicacao, item.url, destino.read_bytes()))
+        if not versoes:
+            print(f"NT {numero}: nenhuma versão encontrada no portal")
+            continue
+        r = ingerir_nt(engine, fonte, versoes)
+        print(
+            f"NT {numero}: {len(versoes)} versões | novas {r.versoes_novas} | já existentes "
+            f"{len(r.versoes_existentes)} | avisos {r.avisos[:5]}"
+        )
+        for versao, d in r.diferencas.items():
+            print(f"   v{versao}: {d}")
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -106,6 +143,8 @@ def main(argv: list[str] | None = None) -> None:
     i.add_argument("--arquivo")
     e = sub.add_parser("embutir", help="gera embeddings pendentes")
     e.add_argument("--lote", type=int, default=256)
+    nt = sub.add_parser("ingerir-nt", help="ingere todas as versões de NTs do Portal NF-e")
+    nt.add_argument("--nt", action="append", choices=sorted(FONTES_NT))
     c = sub.add_parser("corpus", help="ingere o corpus inicial e embute")
     c.add_argument("--lote", type=int, default=256)
     args = p.parse_args(argv)
@@ -115,6 +154,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_ingerir(args)
     elif args.cmd == "embutir":
         cmd_embutir(args)
+    elif args.cmd == "ingerir-nt":
+        cmd_ingerir_nt(args)
     else:
         cmd_ingerir(argparse.Namespace(fonte=None, arquivo=None))
         cmd_embutir(args)

@@ -1,0 +1,420 @@
+"""Ingestão de Notas Técnicas: todas as versões, em ordem, com vigência por CRT × modelo.
+
+Por versão vN (ordem numérica): documento_fonte (tipo nt, escopo) + um trecho por regra +
+regra_validacao + 8 linhas de regra_vigencia. Depois, para cada par (vN-1, vN):
+- nt_diferenca de vN: criadas, alteradas (texto/mensagem mudou) e removidas;
+- regras REMOVIDAS em vN não somem: a vigência delas (em vN-1) é encerrada na data de produção
+  de vN.
+
+Datas (ADR 0006 e decisões de 28/11/2026):
+- data de produção de uma versão = maior data de produção das linhas DELA no próprio cronograma;
+  sem nenhuma, a data de publicação (com nota);
+- vigência do TRECHO (o que o texto da NT dizia) = [publicação de vN, publicação de vN+1). A data
+  em que cada regra vale tecnicamente fica em regra_vigencia.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import itertools
+import json
+import logging
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from pathlib import Path
+
+from app.logging_config import mascarar
+from sqlalchemy import Connection, Engine, text
+
+from chatrt_ingest.fontes.portal_nfe import chave_versao
+from chatrt_ingest.nt.vigencia_nt import VigenciaRegra, calcular
+from chatrt_ingest.parsers.nt_pdf import (
+    DataNT,
+    LinhaCronograma,
+    RegraNT,
+    extrair_cronograma,
+    extrair_regras,
+)
+
+log = logging.getLogger(__name__)
+DIR_CACHE = Path("data/cache/nt")
+ORGAO = "ENCAT / Portal Nacional da NF-e"
+
+
+@dataclass(frozen=True)
+class FonteNT:
+    numero: str  # "2025.002"
+    escopo: str  # "nfe" (modelos 55/65)
+    crts_definidos: frozenset[int] = frozenset({3})  # NT 2026.005 (Simples): {1, 2, 3}
+
+    @property
+    def identificador(self) -> str:
+        return f"NT {self.numero}"
+
+
+@dataclass(frozen=True)
+class VersaoNT:
+    versao: str
+    publicacao: date | None
+    url: str
+    conteudo: bytes
+
+
+@dataclass
+class NTProcessada:
+    versao: VersaoNT
+    regras: list[RegraNT]
+    cronograma: list[LinhaCronograma]
+    hash: str
+    producao: date | None = None
+    producao_fonte: str = ""
+
+
+@dataclass
+class ResumoNT:
+    versoes_novas: list[str] = field(default_factory=list)
+    versoes_existentes: list[str] = field(default_factory=list)
+    diferencas: dict[str, dict[str, int]] = field(default_factory=dict)
+    avisos: list[str] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------------------------------------
+# parsing com cache (≈40 s por PDF)
+
+
+def processar_pdf(
+    conteudo: bytes, dir_cache: Path = DIR_CACHE
+) -> tuple[list[RegraNT], list[LinhaCronograma]]:
+    sha = hashlib.sha256(conteudo).hexdigest()
+    arq = dir_cache / f"{sha}.json"
+    if arq.exists():
+        bruto = json.loads(arq.read_text(encoding="utf-8"))
+        regras = [RegraNT(**{**r, "modelos": tuple(r["modelos"])}) for r in bruto["regras"]]
+        cron = [
+            LinhaCronograma(
+                **{
+                    **c,
+                    "teste": [DataNT(**d) for d in c["teste"]],
+                    "producao": [DataNT(**d) for d in c["producao"]],
+                }
+            )
+            for c in bruto["cronograma"]
+        ]
+        return regras, cron
+    nt = extrair_regras(conteudo)
+    cron = extrair_cronograma(conteudo)
+    dir_cache.mkdir(parents=True, exist_ok=True)
+    arq.write_text(
+        json.dumps(
+            {"regras": [asdict(r) for r in nt.regras], "cronograma": [asdict(c) for c in cron]},
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    return nt.regras, cron
+
+
+def data_producao_da_versao(p: NTProcessada) -> tuple[date | None, str]:
+    proprias = [
+        d.inicio
+        for linha in p.cronograma
+        if chave_versao(linha.versao) == chave_versao(p.versao.versao)
+        for d in linha.producao
+        if d.inicio
+    ]
+    if proprias:
+        return date.fromisoformat(max(proprias)), "cronograma"
+    return p.versao.publicacao, "publicacao (versão sem data de produção no próprio cronograma)"
+
+
+def _assinatura(r: RegraNT) -> str:
+    return " ".join(f"{r.texto} {r.msg} {r.descricao_erro} {r.modelos}".split())
+
+
+def diferencas(anterior: list[RegraNT], nova: list[RegraNT]) -> dict[str, str]:
+    a = {r.codigo: r for r in anterior}
+    n = {r.codigo: r for r in nova}
+    out = {c: "criada" for c in n.keys() - a.keys()}
+    out.update({c: "removida" for c in a.keys() - n.keys()})
+    out.update(
+        {c: "alterada" for c in n.keys() & a.keys() if _assinatura(a[c]) != _assinatura(n[c])}
+    )
+    return out
+
+
+# ---------------------------------------------------------------------------------------------
+# banco
+
+
+def _texto_trecho(numero: str, r: RegraNT) -> str:
+    modelos = "/".join(str(m) for m in r.modelos) or "?"
+    return (
+        f"Regra {r.codigo} (modelo {modelos}) — {r.aplicacao}\n{r.texto}\n"
+        f"Mensagem {r.msg}: {r.descricao_erro}"
+    )
+
+
+def _gravar_versao(
+    conn: Connection,
+    fonte: FonteNT,
+    p: NTProcessada,
+    fim_trecho: date | None,
+    vigencias: dict[str, VigenciaRegra],
+    ativa: bool,
+) -> int:
+    v = p.versao
+    doc_id = int(
+        conn.execute(
+            text("""
+        INSERT INTO documento_fonte (tipo, identificador, escopo, versao, titulo, orgao,
+            url_oficial, data_publicacao, vigencia_inicio, vigencia_fim, hash_conteudo, status,
+            metadados)
+        VALUES ('nt', :i, :e, :v, :t, :o, :u, :p, :vi, :vf, :h, :s, CAST(:m AS jsonb)) RETURNING id
+        """),
+            {
+                "i": fonte.identificador,
+                "e": fonte.escopo,
+                "v": v.versao,
+                "t": f"Nota Técnica {fonte.numero} v{v.versao}",
+                "o": ORGAO,
+                "u": v.url,
+                "p": v.publicacao,
+                "vi": p.producao,
+                "vf": None,
+                "h": p.hash,
+                "s": "ativo" if ativa else "substituido",
+                "m": json.dumps(
+                    {
+                        "producao_fonte": p.producao_fonte,
+                        "regras": len(p.regras),
+                        "cronograma": [asdict(c) for c in p.cronograma],
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ).scalar_one()
+    )
+    inicio_trecho = v.publicacao or p.producao or date.today()
+    for r in p.regras:
+        trecho_id = conn.execute(
+            text("""
+            INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico, tipo_trecho,
+                ordem, contexto, texto, vigencia_inicio, vigencia_fim, metadados)
+            VALUES (:d, :c, :cam, 'regra_validacao', :o, :ctx, :t, :vi, :vf, CAST(:m AS jsonb))
+            RETURNING id
+            """),
+            {
+                "d": doc_id,
+                "c": f"regra:{r.codigo}",
+                "cam": f"{fonte.identificador} > regra {r.codigo}",
+                "o": r.pagina_inicio,
+                "ctx": f"{fonte.identificador} v{v.versao} — regras de validação",
+                "t": _texto_trecho(fonte.numero, r),
+                "vi": inicio_trecho,
+                "vf": fim_trecho if fim_trecho and fim_trecho > inicio_trecho else None,
+                "m": json.dumps(
+                    {
+                        "paginas": [r.pagina_inicio, r.pagina_fim],
+                        "modelos": list(r.modelos),
+                        "msg": r.msg,
+                        "efeito": r.efeito,
+                        "versao": v.versao,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ).scalar_one()
+        vig = vigencias[r.codigo]
+        base = vig.producao_crt3
+        regra_id = conn.execute(
+            text("""
+            INSERT INTO regra_validacao (nt_id, trecho_id, codigo, descricao, efeito,
+                rejeicao_codigo, vigencia_inicio, precisao, implementada, metadados)
+            VALUES (:n, :t, :c, :d, :e, :msg, :vi, :p, false, CAST(:m AS jsonb)) RETURNING id
+            """),
+            {
+                "n": doc_id,
+                "t": trecho_id,
+                "c": r.codigo,
+                "d": r.descricao_erro or r.texto[:500],
+                "e": r.efeito,
+                "msg": r.msg or None,
+                "vi": base.inicio,
+                "p": base.precisao,
+                "m": json.dumps(
+                    {
+                        "producao_crt3": asdict(base),
+                        "descartadas": vig.descartadas,
+                        "aplicacao": r.aplicacao,
+                        "modelos": list(r.modelos),
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        ).scalar_one()
+        conn.execute(
+            text("""
+            INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, vigencia_inicio,
+                precisao, homologacao_inicio, fonte, nota, trecho_id)
+            VALUES (:r, :crt, :mod, :s, :vi, :p, :h, :f, :n, :t)
+            """),
+            [
+                {
+                    "r": regra_id,
+                    "crt": crt,
+                    "mod": mod,
+                    "s": x.situacao,
+                    "vi": x.inicio,
+                    "p": x.precisao,
+                    "h": x.homologacao,
+                    "f": x.fonte,
+                    "n": x.nota,
+                    "t": trecho_id,
+                }
+                for (crt, mod), x in vig.por_crt_modelo.items()
+            ],
+        )
+    return doc_id
+
+
+def ingerir_nt(
+    engine: Engine,
+    fonte: FonteNT,
+    versoes: list[VersaoNT],
+    *,
+    origem: str = "manual",
+    dir_cache: Path = DIR_CACHE,
+) -> ResumoNT:
+    resumo = ResumoNT()
+    with engine.begin() as conn:
+        log_id = int(
+            conn.execute(
+                text(
+                    "INSERT INTO ingestao_log (origem, fonte, url) VALUES (:o, :f, :u) RETURNING id"
+                ),
+                {
+                    "o": origem,
+                    "f": f"portal_nfe:nt{fonte.numero}:{fonte.escopo}",
+                    "u": versoes[-1].url if versoes else None,
+                },
+            ).scalar_one()
+        )
+    try:
+        proc: list[NTProcessada] = []
+        for v in sorted(versoes, key=lambda x: chave_versao(x.versao)):
+            regras, cron = processar_pdf(v.conteudo, dir_cache)
+            p = NTProcessada(v, regras, cron, hashlib.sha256(v.conteudo).hexdigest())
+            p.producao, p.producao_fonte = data_producao_da_versao(p)
+            proc.append(p)
+        with engine.begin() as conn:
+            mei_sem_ibscbs = bool(
+                conn.execute(
+                    text(
+                        "SELECT 1 FROM documento_fonte"
+                        " WHERE identificador = 'NT 2026.005' AND escopo = :e"
+                    ),
+                    {"e": fonte.escopo},
+                ).first()
+            )
+            ids: dict[str, int] = {}
+            for i, p in enumerate(proc):
+                ja = conn.execute(
+                    text("""SELECT id FROM documento_fonte
+                    WHERE identificador = :i AND escopo = :e AND versao = :v"""),
+                    {"i": fonte.identificador, "e": fonte.escopo, "v": p.versao.versao},
+                ).first()
+                if ja:
+                    ids[p.versao.versao] = int(ja.id)
+                    resumo.versoes_existentes.append(p.versao.versao)
+                    continue
+                proxima = proc[i + 1].versao.publicacao if i + 1 < len(proc) else None
+                vig = calcular(
+                    p.regras,
+                    p.cronograma,
+                    crts_definidos_pela_nt=fonte.crts_definidos,
+                    nt_mei_sem_ibscbs=mei_sem_ibscbs,
+                )
+                ids[p.versao.versao] = _gravar_versao(
+                    conn, fonte, p, proxima, vig, ativa=(i == len(proc) - 1)
+                )
+                resumo.versoes_novas.append(p.versao.versao)
+            # só a mais recente fica ativa
+            conn.execute(
+                text("""UPDATE documento_fonte SET status = CASE WHEN id = :a THEN 'ativo'
+                ELSE 'substituido' END WHERE identificador = :i AND escopo = :e AND tipo = 'nt'"""),
+                {"a": ids[proc[-1].versao.versao], "i": fonte.identificador, "e": fonte.escopo},
+            )
+            # diferenças e encerramento das regras removidas
+            for ant, nov in itertools.pairwise(proc):
+                difs = diferencas(ant.regras, nov.regras)
+                id_nov, id_ant = ids[nov.versao.versao], ids[ant.versao.versao]
+                conn.execute(
+                    text("DELETE FROM nt_diferenca WHERE documento_id = :d"), {"d": id_nov}
+                )
+                if difs:
+                    conn.execute(
+                        text("""INSERT INTO nt_diferenca (documento_id, documento_anterior_id,
+                        codigo, tipo) VALUES (:d, :a, :c, :t)"""),
+                        [
+                            {"d": id_nov, "a": id_ant, "c": c, "t": t}
+                            for c, t in sorted(difs.items())
+                        ],
+                    )
+                resumo.diferencas[nov.versao.versao] = {
+                    t: sum(1 for x in difs.values() if x == t)
+                    for t in ("criada", "alterada", "removida")
+                }
+                removidas = [c for c, t in difs.items() if t == "removida"]
+                if removidas and nov.producao:
+                    _encerrar(conn, id_ant, removidas, nov.producao, nov.versao.versao, resumo)
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE ingestao_log SET status = 'sucesso', finalizado_em = now(),
+                detalhes = CAST(:d AS jsonb), documento_id = :doc WHERE id = :id"""),
+                {
+                    "id": log_id,
+                    "doc": ids[proc[-1].versao.versao],
+                    "d": json.dumps(asdict(resumo), ensure_ascii=False, default=str),
+                },
+            )
+        return resumo
+    except Exception as exc:
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE ingestao_log SET status = 'falha', finalizado_em = now(),
+                mensagem = :m WHERE id = :id"""),
+                {"id": log_id, "m": mascarar(f"{type(exc).__name__}: {exc}")[:2000]},
+            )
+        raise
+
+
+def _encerrar(
+    conn: Connection, doc_ant: int, codigos: list[str], fim: date, versao: str, resumo: ResumoNT
+) -> None:
+    """Regra removida em `versao`: vigência encerrada na data de produção dessa versão."""
+    nota = f"removida na v{versao}; vigência encerrada na produção dessa versão ({fim.isoformat()})"
+    conn.execute(
+        text("""UPDATE regra_validacao SET vigencia_fim = :f,
+        metadados = metadados || jsonb_build_object('removida_em', CAST(:v AS text))
+        WHERE nt_id = :d AND codigo = ANY(:c)
+          AND (vigencia_inicio IS NULL OR vigencia_inicio < :f)"""),
+        {"f": fim, "v": versao, "d": doc_ant, "c": codigos},
+    )
+    conn.execute(
+        text("""UPDATE regra_vigencia rv SET vigencia_fim = :f,
+        nota = concat_ws(' | ', rv.nota, CAST(:n AS text))
+        FROM regra_validacao r
+        WHERE rv.regra_validacao_id = r.id AND r.nt_id = :d AND r.codigo = ANY(:c)
+          AND rv.situacao = 'definida' AND rv.vigencia_inicio < :f"""),
+        {"f": fim, "n": nota, "d": doc_ant, "c": codigos},
+    )
+    sem_efeito = conn.execute(
+        text("""SELECT count(*) FROM regra_vigencia rv JOIN regra_validacao r
+        ON r.id = rv.regra_validacao_id WHERE r.nt_id = :d AND r.codigo = ANY(:c)
+        AND rv.situacao = 'definida' AND rv.vigencia_inicio >= :f"""),
+        {"f": fim, "d": doc_ant, "c": codigos},
+    ).scalar()
+    if sem_efeito:
+        resumo.avisos.append(
+            f"v{versao}: {sem_efeito} linhas de vigência removidas antes de produzir efeitos"
+        )
