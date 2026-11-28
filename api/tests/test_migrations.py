@@ -153,6 +153,16 @@ def test_citacao_valida_exige_trecho(conn: Connection) -> None:
         )
 
 
+def test_semantica_de_vigencia_documentada_no_schema(conn: Connection) -> None:
+    comentario = conn.execute(
+        text(
+            "SELECT col_description('trecho'::regclass, attnum) FROM pg_attribute "
+            "WHERE attrelid = 'trecho'::regclass AND attname = 'vigencia_inicio'"
+        )
+    ).scalar_one()
+    assert "PRODUÇÃO DE EFEITOS" in comentario
+
+
 def test_downgrade_e_upgrade_sao_reversiveis(banco_migrado: Engine, banco_url: str) -> None:
     cfg = alembic_config(banco_url)
     command.downgrade(cfg, "base")

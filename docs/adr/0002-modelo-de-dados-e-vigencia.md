@@ -1,6 +1,6 @@
 # ADR 0002 — Modelo de dados e vigência
 
-- **Status:** aceito (com uma questão em aberto, ver "Pendente")
+- **Status:** aceito
 - **Data:** 2026-11-28
 
 ## Contexto
@@ -34,10 +34,23 @@ precisam variar com a data de referência, e as citações precisam ser auditáv
 9. **`documento_fonte` é único por `(identificador, versao)` e por `(identificador, hash_conteudo)`.**
    Republicar o mesmo conteúdo não cria uma versão nova.
 
-## Pendente (decisão do especialista)
+## Semântica da vigência (decidido pelo especialista em 2026-11-28)
 
-**O que `vigencia_inicio/fim` representa: vigência formal ou produção de efeitos?** Na Reforma, as duas
-coisas diferem muito. A LC 214/2025 foi publicada e entrou em vigor em jan/2025, mas a CBS só é cobrada
-em alíquota de teste em 2026 e plenamente a partir de 2027. Para responder "o que vale em 2026", o filtro
-precisa refletir a **produção de efeitos**. A proposta é que a coluna represente a produção de efeitos e
-que a vigência formal vá para `metadados`, mas isso só será implementado depois de confirmado.
+Na Reforma, vigência formal e produção de efeitos diferem muito. A LC 214/2025 entrou em vigor em
+jan/2025, mas a CBS só é cobrada em alíquota de teste em 2026 e plenamente a partir de 2027. Para "o
+que vale na data X" estar certo, o filtro reflete a **produção de efeitos**.
+
+| onde                              | `vigencia_inicio` / `vigencia_fim` significam                       | em `metadados`                                       |
+|-----------------------------------|---------------------------------------------------------------------|------------------------------------------------------|
+| `trecho` de lei (LC, EC…)         | produção de efeitos **do dispositivo** (artigo/§/inciso/alínea), não da lei inteira | `vigencia_formal_inicio`, `vigencia_formal_fim` |
+| `trecho` / `regra_validacao` de NT | implantação no ambiente de **produção**                             | `data_homologacao`                                   |
+| `documento_fonte`                 | informativo, para o explorador de fontes; **a busca nunca filtra por ele** | —                                             |
+
+Consequências para o parser (Fase 1):
+- Um mesmo artigo pode ter incisos com datas de efeito diferentes. Cada trecho recebe a sua data.
+- As cláusulas de efeitos da própria lei (as disposições finais que fixam a partir de quando cada
+  dispositivo produz efeitos) precisam ser lidas e aplicadas por dispositivo.
+- Se o parser não conseguir determinar a data de efeito de um dispositivo, ele **não chuta**: marca
+  `metadados.vigencia_incerta = true` e o caso entra numa lista de revisão do especialista.
+
+A semântica também está registrada no schema (`COMMENT ON COLUMN`, migration 0002).

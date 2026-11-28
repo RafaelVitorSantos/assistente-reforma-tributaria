@@ -1,10 +1,12 @@
 from collections.abc import Iterator
 
 import pytest
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 
 from app.config import get_settings
+from tests.conftest import alembic_config
 
 
 @pytest.fixture
@@ -44,7 +46,8 @@ def test_ready_ok_com_banco_migrado(
         resp = c.get("/health/ready")
     body = resp.json()
     assert resp.status_code == 200, body
-    assert body["checks"]["migration"] == "0001"
+    head = ScriptDirectory.from_config(alembic_config(banco_url)).get_current_head()
+    assert body["checks"]["migration"] == head
     assert body["checks"]["pgvector"] != "ausente"
 
 
