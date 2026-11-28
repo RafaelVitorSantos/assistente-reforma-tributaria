@@ -27,7 +27,7 @@ from sqlalchemy import Connection, Engine, text
 from chatrt_ingest.fontes.catalogo import ORGAO_PLANALTO, FonteLei, por_identificador
 from chatrt_ingest.fontes.planalto import baixar
 from chatrt_ingest.parsers import NormaParseada, parse_planalto
-from chatrt_ingest.vigencia.motor import Efeito, efeito_por_regras, planejar
+from chatrt_ingest.vigencia.motor import VERSAO_MOTOR, Efeito, efeito_por_regras, planejar
 from chatrt_ingest.vigencia.regras import RegrasNorma, carregar
 
 log = logging.getLogger(__name__)
@@ -229,7 +229,7 @@ def ingerir_lei(
             f.arquivo_vigencia for s in siglas_alteradoras if (f := por_identificador(s))
         ]
         hash_texto = hash_norma(norma)
-        hash_ = hash_versao(hash_texto, arquivos_regras)
+        hash_ = hash_versao(f"{hash_texto}:motor={VERSAO_MOTOR}", arquivos_regras)
         if conteudo_compilado is not None:
             divergentes = checar_compilado(norma, parse_planalto(conteudo_compilado))
             if divergentes:

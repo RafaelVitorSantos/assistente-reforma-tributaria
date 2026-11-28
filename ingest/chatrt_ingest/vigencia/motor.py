@@ -4,26 +4,35 @@ Sem banco e sem rede: recebe uma função `efeito` que diz QUANDO uma norma alte
 efeitos (resolvida pelo pipeline com o YAML dela, se estiver no corpus, ou com a data de
 publicação).
 
-Regras (docs/adr/0008):
-- base(d)   = regra do YAML da própria norma (art. 544 da LC 214…) ou, se não houver,
-              a data de publicação (provisória, `vigencia_incerta`).
-- anotação "(Vigência: X a Y)" do Planalto tem precedência (é explícita no texto oficial).
-- redação atual alterada/incluída pela norma A: início = max(base, efeito(A)).
-- redação anterior: [base, início da atual). Se o intervalo for vazio, ela nunca produziu efeitos:
-  vai para `metadados.redacoes_sem_efeitos` do trecho atual (não vira trecho).
-- revogado pela norma R: a última redação vale [base, efeito(R)).
+Modelo (docs/adr/0008):
+- JANELAS de efeito do dispositivo (uma ou mais):
+  anotação "(Vigência: X a Y)" do Planalto > regra do YAML da própria norma > publicação
+  (provisória, `vigencia_incerta`). Quando a cláusula de efeitos foi alterada e o dispositivo MUDOU
+  de inciso entre as redações (ex.: LC 227 incluindo o art. 168 no art. 544, III, da LC 214), a
+  sucessão literal gera DUAS janelas: [efeito pela redação original, efeito da alteração) e
+  [efeito pela redação atual, ∞) — com `vigencia_incerta` e nota para o especialista.
+- VALIDADE de cada redação: atual alterada/incluída pela norma A vale a partir de efeito(A);
+  a anterior vale até efeito(A); revogada pela norma R vale até efeito(R).
+- trecho = janela ∩ validade (uma linha por período). Redação anterior sem nenhuma interseção nunca
+  produziu efeitos: vai para `metadados.redacoes_sem_efeitos` do trecho atual.
 """
 
 from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from typing import Any
 
 from chatrt_ingest.parsers import Anotacao, Dispositivo, NormaParseada
-from chatrt_ingest.vigencia.regras import RegrasNorma
+from chatrt_ingest.vigencia.rascunho import interpretar_data
+from chatrt_ingest.vigencia.regras import Regra, RegrasNorma
+from chatrt_ingest.vigencia.seletores import interpretar_lista
+
+# Entra no hash da versão do documento: mudar a lógica do motor gera versão nova na reingestão.
+VERSAO_MOTOR = "2026-11-28.3"
+NOTA_SUCESSAO = "sucessão literal das normas; revisar com especialista"
 
 
 @dataclass(frozen=True)
@@ -57,6 +66,16 @@ class TrechoPlanejado:
 class Plano:
     trechos: list[TrechoPlanejado]
     avisos: list[str]
+
+
+@dataclass(frozen=True)
+class _Janela:
+    inicio: date
+    fim: date | None
+    fonte: str
+    incerta: bool
+    validada: bool
+    nota: str | None = None
 
 
 _RX_ANCORA = re.compile(r"art(?P<n>\d+)(?:-?(?P<s>[a-zA-Z]))?(?:§(?P<p>\d+))?", re.I)
@@ -98,78 +117,13 @@ def _anot_vigencia(d: Dispositivo) -> Anotacao | None:
     )
 
 
-@dataclass
-class _Construtor:
-    """Acumula os trechos de UM dispositivo (fora do loop, sem capturar variáveis dele)."""
-
-    d: Dispositivo
-    meta: dict[str, Any]
-    validada: bool
-    publicacao: date | None
-    trechos: list[TrechoPlanejado]
-    avisos: list[str]
-
-    def _meta(self, redacao: str, inc: bool, fonte_v: str) -> dict[str, Any]:
-        m = {k: v for k, v in self.meta.items() if v is not None}
-        m.update(
-            redacao=redacao,
-            vigencia_incerta=inc,
-            vigencia_validada=self.validada and not inc,
-            fonte_vigencia=fonte_v,
-            revogado=self.d.revogado or None,
-        )
-        if self.publicacao:
-            m["vigencia_formal_inicio"] = self.publicacao.isoformat()
-        return {k: v for k, v in m.items() if v is not None}
-
-    def adicionar(
-        self,
-        texto: str,
-        ini: date,
-        fim: date | None,
-        redacao: str,
-        inc: bool,
-        fonte_v: str,
-        alterado: str | None,
-        extra: dict[str, Any] | None = None,
-        busca_padrao: bool = True,
-    ) -> None:
-        d = self.d
-        if fim is not None and fim <= ini:
-            self.avisos.append(f"{d.chave} ({redacao}): intervalo vazio {ini}..{fim}; não gravado")
-            return
-        m = self._meta(redacao, inc, fonte_v)
-        if extra:
-            m.update(extra)
-        self.trechos.append(
-            TrechoPlanejado(
-                d.chave,
-                d.caminho,
-                d.tipo,
-                d.ordem,
-                d.contexto,
-                texto,
-                ini,
-                fim,
-                alterado,
-                redacao,
-                m,
-                busca_padrao,
-            )
-        )
-
-
 def _ancestrais(chave: str) -> list[str]:
     partes = chave.split(".")
     return [".".join(partes[:i]) for i in range(len(partes) - 1, 0, -1)]
 
 
 def _fim_herdado(d: Dispositivo, por_chave: dict[str, Dispositivo]) -> tuple[Anotacao, str] | None:
-    """Filho riscado sem anotação própria: o fim vem do ancestral revogado/reescrito mais próximo.
-
-    Ex.: art. 217 revogado pela LC 227 => seus incisos (riscados, sem anotação) acabam junto; o
-    § 4º do art. 33 reescrito pela LC 227 sem incisos => os incisos antigos acabam na reescrita.
-    """
+    """Filho riscado sem anotação própria: fim herdado do ancestral revogado/reescrito."""
     for chave in _ancestrais(d.chave):
         pai = por_chave.get(chave)
         if pai is None:
@@ -180,29 +134,116 @@ def _fim_herdado(d: Dispositivo, por_chave: dict[str, Dispositivo]) -> tuple[Ano
     return None
 
 
-def regras_com_clausula_alterada(
-    norma: NormaParseada, identificador: str, regras: RegrasNorma | None
-) -> set[str] | None:
-    """Ids das regras cuja origem (inciso da cláusula de efeitos) foi alterada por outra norma.
+def _intersecao(
+    a_ini: date, a_fim: date | None, b_ini: date | None, b_fim: date | None
+) -> tuple[date, date | None] | None:
+    ini = max(a_ini, b_ini) if b_ini else a_ini
+    fins = [f for f in (a_fim, b_fim) if f is not None]
+    fim = min(fins) if fins else None
+    return None if (fim is not None and fim <= ini) else (ini, fim)
 
-    Retorna None se o CAPUT da cláusula foi alterado (todas as regras ficam em dúvida).
-    Decisão do especialista (28/11/2026): alteração na cláusula de efeitos => vigencia_incerta,
-    não recalcular.
-    """
+
+# ---------------------------------------------------------------------------------------------
+# cláusula de efeitos alterada
+
+
+@dataclass
+class ClausulaAlterada:
+    """Resultado da análise da cláusula de efeitos (ex.: art. 544 da LC 214)."""
+
+    caput_alterado: bool
+    # regra_id -> (regras com a redação ORIGINAL daquele inciso, efeito da alteração)
+    originais: dict[str, tuple[RegrasNorma, Efeito]]
+
+
+def analisar_clausula(
+    norma: NormaParseada, identificador: str, regras: RegrasNorma | None, efeito: EfeitoFn
+) -> ClausulaAlterada:
     if regras is None or not regras.clausula:
-        return set()
-    afetadas: set[str] = set()
+        return ClausulaAlterada(False, {})
+    originais: dict[str, tuple[RegrasNorma, Efeito]] = {}
     for d in norma.dispositivos:
         if d.chave != regras.clausula and not d.chave.startswith(regras.clausula + "."):
             continue
         anot = _anot(d, "redacao_dada", "incluido", "revogado")
-        if anot is None or anot.norma == identificador:
+        if anot is None or anot.norma == identificador or not anot.norma:
             continue
         if d.chave == regras.clausula:
-            return None
-        # "art544.inc3.ala" afeta a regra "art544.inc3"
-        afetadas.add(".".join(d.chave.split(".")[:2]))
-    return afetadas
+            return ClausulaAlterada(True, {})
+        regra_id = ".".join(d.chave.split(".")[:2])  # "art544.inc3.ala" -> "art544.inc3"
+        ef = efeito(anot.norma, anot.href)
+        anterior = d.redacoes_anteriores[-1] if d.redacoes_anteriores else None
+        regras_orig = [r for r in regras.regras if r.id != regra_id]
+        if anterior and anot.tipo == "redacao_dada":
+            corpo = re.sub(r"^(?:[IVXLCDM]+\s*[-–—]|[a-z]\))\s*", "", anterior)
+            frase, _, refs = corpo.partition("em relação")
+            ini, simb, _ = interpretar_data(frase, regras.data_publicacao)
+            sels, _ = interpretar_lista(re.sub(r"^\s*(?:aos?|às?)\s+", "", refs.strip()))
+            regras_orig.append(Regra(regra_id, sels, anterior, inicio=ini, inicio_simbolico=simb))
+        originais[regra_id] = (replace(regras, regras=regras_orig), ef)
+    return ClausulaAlterada(False, originais)
+
+
+def _janelas(
+    d: Dispositivo, regras: RegrasNorma | None, clausula: ClausulaAlterada, publicacao: date | None
+) -> tuple[list[_Janela], str | None]:
+    """Janelas de efeito do dispositivo; retorna também a nota da regra (se houver)."""
+    av = _anot_vigencia(d)
+    if av is not None and av.vigencia_inicio:
+        return [_Janela(av.vigencia_inicio, av.vigencia_fim, "anotacao", False, False)], None
+    res = regras.resolver(d.chave) if regras else None
+    nota = res.nota if res else None
+    if res is None or res.inicio is None:
+        if publicacao is None:
+            return [], nota
+        fonte = "provisoria:publicacao"
+        if res is not None:
+            fonte = f"provisoria:regra-nao-interpretada:{res.regra_id}"
+        return [_Janela(publicacao, None, fonte, True, False)], nota
+    atual = _Janela(res.inicio, res.fim, f"regra:{res.regra_id}", False, res.validado)
+    if clausula.caput_alterado:
+        return [
+            replace(atual, incerta=True, validada=False, fonte=atual.fonte + ":clausula-alterada")
+        ], nota
+    # Mudou de inciso entre a redação original e a atual da cláusula? (só confere incisos alterados)
+    for regras_orig, ef in clausula.originais.values():
+        orig = regras_orig.resolver(d.chave)
+        orig_ini = orig.inicio if orig else None
+        if orig_ini == res.inicio:
+            continue
+        if ef.data is None or orig_ini is None:
+            return [
+                replace(
+                    atual, incerta=True, validada=False, fonte=atual.fonte + ":clausula-alterada"
+                )
+            ], nota
+        janelas = []
+        if orig_ini < ef.data:  # produziu efeitos pela redação original até a alteração
+            janelas.append(
+                _Janela(
+                    orig_ini,
+                    ef.data,
+                    f"regra:{orig.regra_id}:redacao-original",  # type: ignore[union-attr]
+                    True,
+                    False,
+                    NOTA_SUCESSAO,
+                )
+            )
+        janelas.append(
+            _Janela(
+                max(res.inicio, ef.data),
+                res.fim,
+                atual.fonte + ":redacao-atual",
+                True,
+                False,
+                NOTA_SUCESSAO,
+            )
+        )
+        return janelas, nota
+    return [atual], nota
+
+
+# ---------------------------------------------------------------------------------------------
 
 
 def planejar(
@@ -215,56 +256,21 @@ def planejar(
     avisos: list[str] = []
     publicacao = norma.data_publicacao or norma.data
     por_chave = norma.por_chave()
-    clausula_alterada = regras_com_clausula_alterada(norma, identificador, regras)
-    if clausula_alterada is None or clausula_alterada:
+    clausula = analisar_clausula(norma, identificador, regras, efeito)
+    if clausula.caput_alterado or clausula.originais:
         avisos.append(
             "cláusula de efeitos alterada "
-            f"({'caput' if clausula_alterada is None else sorted(clausula_alterada)}): "
-            "trechos dessas regras ficam com vigencia_incerta"
+            f"({'caput' if clausula.caput_alterado else sorted(clausula.originais)}): "
+            "dispositivos que mudaram de inciso seguem a sucessão literal, com vigencia_incerta"
         )
 
     for d in norma.dispositivos:
-        meta: dict[str, Any] = {
-            "ancora": d.ancora,
-            "estrutura": d.estrutura or None,
-            "citado_de": d.citado_de,
-            "anotacoes": [
-                {
-                    k: (v.isoformat() if isinstance(v, date) else v)
-                    for k, v in a.__dict__.items()
-                    if v
-                }
-                for a in d.anotacoes
-            ]
-            or None,
-        }
+        janelas, nota_regra = _janelas(d, regras, clausula, publicacao)
+        if not janelas:
+            avisos.append(f"{d.chave}: sem regra e sem data de publicação; ignorado")
+            continue
+        base = min(j.inicio for j in janelas)
 
-        # ---- base: anotação explícita > regra do YAML > publicação (provisória) ----
-        incerta = False
-        validada = False
-        fim: date | None = None
-        av = _anot_vigencia(d)
-        if av is not None and av.vigencia_inicio:
-            base, fim, fonte = av.vigencia_inicio, av.vigencia_fim, "anotacao"
-        else:
-            res = regras.resolver(d.chave) if regras else None
-            if res is not None and res.nota:
-                meta["vigencia_nota"] = res.nota
-            if res is not None and res.inicio is not None:
-                base, fim, fonte = res.inicio, res.fim, f"regra:{res.regra_id}"
-                validada = res.validado
-                if clausula_alterada is None or res.regra_id in clausula_alterada:
-                    incerta, validada = True, False
-                    fonte += ":clausula-alterada"
-            else:
-                if publicacao is None:
-                    avisos.append(f"{d.chave}: sem regra e sem data de publicação; ignorado")
-                    continue
-                base, fonte, incerta = publicacao, "provisoria:publicacao", True
-                if res is not None:
-                    fonte = f"provisoria:regra-nao-interpretada:{res.regra_id}"
-
-        # ---- alteração (redação dada / incluído) e revogação ----
         alt = _anot(d, "redacao_dada", "incluido")
         if alt and alt.norma == identificador:
             alt = None
@@ -275,92 +281,164 @@ def planejar(
         ef_alt = efeito(alt.norma, alt.href) if alt and alt.norma else None
         ef_rev = efeito(rev.norma, rev.href) if rev and rev.norma else None
 
-        c = _Construtor(d, meta, validada, publicacao, trechos, avisos)
+        meta_base: dict[str, Any] = {
+            k: v
+            for k, v in {
+                "ancora": d.ancora,
+                "estrutura": d.estrutura or None,
+                "citado_de": d.citado_de,
+                "anotacoes": [
+                    {
+                        k2: (v2.isoformat() if isinstance(v2, date) else v2)
+                        for k2, v2 in a.__dict__.items()
+                        if v2
+                    }
+                    for a in d.anotacoes
+                ]
+                or None,
+                "vigencia_formal_inicio": publicacao.isoformat() if publicacao else None,
+                "revogado": d.revogado or None,
+                "vigencia_nota": nota_regra,
+            }.items()
+            if v is not None
+        }
+
+        def emitir(
+            texto: str,
+            redacao: str,
+            val_ini: date | None,
+            val_fim: date | None,
+            inc_extra: bool,
+            fonte_extra: str | None,
+            alterado: str | None,
+            extra: dict[str, Any],
+            busca: bool = True,
+            _d: Dispositivo = d,
+            _janelas_d: list[_Janela] = janelas,
+            _meta: dict[str, Any] = meta_base,
+        ) -> int:
+            """Uma linha por janela que intersecta a validade da redação. Retorna quantas gerou."""
+            gerados = 0
+            multiplas = len(_janelas_d) > 1
+            for i, j in enumerate(_janelas_d, start=1):
+                inter = _intersecao(j.inicio, j.fim, val_ini, val_fim)
+                if inter is None:
+                    continue
+                inc = j.incerta or inc_extra
+                m = dict(_meta)
+                m.update(
+                    redacao=redacao,
+                    vigencia_incerta=inc,
+                    vigencia_validada=j.validada and not inc,
+                    fonte_vigencia=fonte_extra or j.fonte,
+                    **extra,
+                )
+                if j.nota:
+                    m["vigencia_nota"] = j.nota
+                if multiplas:
+                    m["periodo"] = f"{i}/{len(_janelas_d)}"
+                trechos.append(
+                    TrechoPlanejado(
+                        _d.chave,
+                        _d.caminho,
+                        _d.tipo,
+                        _d.ordem,
+                        _d.contexto,
+                        texto,
+                        inter[0],
+                        inter[1],
+                        alterado,
+                        redacao,
+                        m,
+                        busca,
+                    )
+                )
+                gerados += 1
+            return gerados
 
         if not d.revogado and d.texto:
-            inicio = base
-            inc_atual = incerta
-            fonte_atual = fonte
+            inc_alt = False
+            fonte_alt = None
+            ini_atual: date | None = None
             if ef_alt is not None:
                 if ef_alt.data is None:
-                    inc_atual = True
+                    inc_alt = True
                     avisos.append(f"{d.chave}: efeito de {alt.norma if alt else '?'} desconhecido")
-                elif ef_alt.data > base:
-                    inicio, fonte_atual = (
-                        ef_alt.data,
-                        f"alteracao:{alt.norma if alt else ''}:{ef_alt.fonte}",
-                    )
-                    inc_atual = inc_atual or ef_alt.incerta
+                else:
+                    ini_atual = ef_alt.data
+                    inc_alt = ef_alt.incerta
+                    if ef_alt.data > base:
+                        fonte_alt = f"alteracao:{alt.norma if alt else ''}:{ef_alt.fonte}"
             extra: dict[str, Any] = {}
             anteriores = list(d.redacoes_anteriores)
             if anteriores:
                 ultima = anteriores.pop()
-                if len(anteriores):
+                if anteriores:
                     extra["redacoes_mais_antigas"] = anteriores  # sem datas intermediárias na fonte
                 if alt is None:
                     extra["redacao_anterior_sem_data"] = ultima
                     avisos.append(f"{d.chave}: redação anterior sem anotação de alteração")
-                elif base < inicio:
-                    c.adicionar(
+                elif ini_atual is not None:
+                    n = emitir(
                         ultima,
-                        base,
-                        inicio,
                         "anterior",
-                        incerta or inc_atual,
-                        fonte,
+                        None,
+                        ini_atual,
+                        inc_alt,
+                        None,
                         None,
                         {"substituida_por": alt.norma},
                     )
-                else:
-                    extra["redacoes_sem_efeitos"] = [ultima]  # alterada antes de produzir efeitos
-            c.adicionar(
+                    if n == 0:
+                        extra["redacoes_sem_efeitos"] = [
+                            ultima
+                        ]  # alterada antes de produzir efeitos
+            emitir(
                 d.texto,
-                inicio,
-                fim,
                 "atual",
-                inc_atual,
-                fonte_atual,
+                ini_atual,
+                None,
+                inc_alt,
+                fonte_alt,
                 alt.norma if alt else None,
                 extra,
             )
         elif d.redacoes_anteriores:
             ultima = d.redacoes_anteriores[-1]
-            if ef_rev is None or ef_rev.data is None:
-                # Decisão do especialista (28/11/2026): grava com vigencia_incerta, FORA da busca
-                # padrão (visível no explorador e no histórico), em vez de descartar.
-                avisos.append(f"{d.chave}: revogado sem data de fim; gravado fora da busca padrão")
-                extra_sem_fim: dict[str, Any] = {"fim_desconhecido": True}
-                if rev is not None:
-                    extra_sem_fim["revogado_por"] = rev.norma
-                c.adicionar(
-                    ultima,
-                    base,
-                    None,
-                    "anterior",
-                    True,
-                    fonte,
-                    rev.norma if rev else None,
-                    extra_sem_fim,
-                    busca_padrao=False,
-                )
-                continue
-            if ef_rev.data <= base:
-                avisos.append(
-                    f"{d.chave}: revogado ({ef_rev.data}) antes de produzir efeitos ({base}); "
-                    "não gravado"
-                )
-                continue
             extra_rev: dict[str, Any] = {"revogado_por": rev.norma if rev else None}
             if herdado_de:
                 extra_rev["fim_herdado_de"] = herdado_de
-            c.adicionar(
-                ultima,
-                base,
-                ef_rev.data,
-                "anterior",
-                incerta or ef_rev.incerta,
-                fonte,
-                rev.norma if rev else None,
-                extra_rev,
-            )
+            if ef_rev is None or ef_rev.data is None:
+                # grava com vigencia_incerta, FORA da busca padrão (decisão de 28/11/2026)
+                avisos.append(f"{d.chave}: revogado sem data de fim; gravado fora da busca padrão")
+                extra_rev["fim_desconhecido"] = True
+                emitir(
+                    ultima,
+                    "anterior",
+                    None,
+                    None,
+                    True,
+                    None,
+                    rev.norma if rev else None,
+                    extra_rev,
+                    busca=False,
+                )
+                continue
+            if (
+                emitir(
+                    ultima,
+                    "anterior",
+                    None,
+                    ef_rev.data,
+                    ef_rev.incerta,
+                    None,
+                    rev.norma if rev else None,
+                    extra_rev,
+                )
+                == 0
+            ):
+                avisos.append(
+                    f"{d.chave}: revogado ({ef_rev.data}) antes de produzir efeitos "
+                    f"({base}); não gravado"
+                )
     return Plano(trechos, avisos)

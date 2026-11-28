@@ -95,28 +95,48 @@ def test_revogado_sem_data_de_fim_fica_fora_da_busca_padrao() -> None:
     assert any("art33.par5" in a and "fora da busca padrão" in a for a in plano.avisos)
 
 
-def test_alteracao_na_clausula_de_efeitos_marca_incerta() -> None:
+def test_clausula_alterada_sucessao_literal_so_para_quem_mudou_de_inciso() -> None:
     norma = parse_planalto((FIXTURES / "lc214_recorte.html").read_bytes())
-    # simula a LC 227 alterando o inciso III do art. 544 (a regra que data o art. 4º)
+    # simula a LC 227 reescrevendo o art. 544, III: antes só o art. 33; agora arts. 4º e 33
     inciso = Dispositivo(
         "art544.inc3",
         "art. 544 > inciso III",
         "inciso",
         9999,
         "inciso III",
-        "III - a partir de 1º de janeiro de 2027, em relação aos arts. 4º …",
+        "III - a partir de 1º de janeiro de 2027, em relação aos arts. 4º e 33;",
         anotacoes=[Anotacao("redacao_dada", "(Redação dada…)", "LC 227/2026", "Lcp227.htm#art174")],
+        redacoes_anteriores=["III - a partir de 1º de janeiro de 2027, em relação aos arts. 33;"],
     )
     norma = replace(norma, dispositivos=[*norma.dispositivos, inciso])
-    regra = Regra("art544.inc3", [Seletor("art4")], "2027", inicio=date(2027, 1, 1), validado=True)
+    regra = Regra(
+        "art544.inc3",
+        [Seletor("art4"), Seletor("art33")],
+        "2027",
+        inicio=date(2027, 1, 1),
+        validado=True,
+    )
     plano = planejar(norma, "LC 214/2025", _regras([regra]), _efeito)
-    (t,) = _de(plano, "art4.par1")
-    assert t.metadados["vigencia_incerta"] is True
-    assert t.metadados["vigencia_validada"] is False
-    assert t.metadados["fonte_vigencia"].endswith(":clausula-alterada")
-    (outro,) = _de(plano, "art346")  # regra não afetada continua certa
+
+    # art. 4º (incluído na lista): 01/01–14/01/2026 pela redação original + desde 2027 pela atual
+    p1, p2 = _de(plano, "art4.par1")
+    assert (p1.vigencia_inicio, p1.vigencia_fim) == (date(2026, 1, 1), LC227)
+    assert (p2.vigencia_inicio, p2.vigencia_fim) == (date(2027, 1, 1), None)
+    for t in (p1, p2):
+        assert t.metadados["vigencia_incerta"] is True
+        assert (
+            t.metadados["vigencia_nota"] == "sucessão literal das normas; revisar com especialista"
+        )
+    assert (p1.metadados["periodo"], p2.metadados["periodo"]) == ("1/2", "2/2")
+
+    # art. 33 (já estava na lista): data normal, sem incerteza
+    t33 = _de(plano, "art33.par1")
+    assert len(t33) == 1 and t33[0].vigencia_inicio == date(2027, 1, 1)
+    assert t33[0].metadados["vigencia_incerta"] is False
+
+    (outro,) = _de(plano, "art346")  # regra não afetada
     assert outro.metadados["vigencia_incerta"] is False
-    assert any("cláusula de efeitos alterada" in a for a in plano.avisos)
+    assert any("sucessão literal" in a for a in plano.avisos)
 
 
 def test_alteracao_antes_de_produzir_efeitos_nao_gera_trecho_anterior() -> None:
