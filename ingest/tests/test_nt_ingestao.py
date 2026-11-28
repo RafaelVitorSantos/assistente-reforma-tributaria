@@ -27,6 +27,9 @@ def test_lista_do_portal_descobre_todas_as_versoes() -> None:
     assert (v[-1].versao, v[-1].publicacao, v[-1].vigente) == ("1.53", date(2026, 10, 30), True)
     assert not any(i.vigente for i in v[:-1])  # anteriores ficam em "Documentos não vigentes"
     assert chave_versao("1.9") < chave_versao("1.10")
+    # token com espaço no HTML (ex.: v1.10) precisa ir percent-encoded
+    v110 = next(i for i in v if i.versao == "1.10")
+    assert " " not in v110.url and "%20" in v110.url
 
 
 # ---- vigência das regras (sintético) ----

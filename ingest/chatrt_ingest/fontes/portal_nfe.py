@@ -42,6 +42,12 @@ def _texto(fragmento: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", fragmento))).strip()
 
 
+def _url_arquivo(href: str) -> str:
+    """O token de `conteudo` é base64 e às vezes vem com espaço no HTML: percent-encode sempre."""
+    token = href.split("conteudo=", 1)[1]
+    return BASE + "exibirArquivo.aspx?conteudo=" + urllib.parse.quote(token, safe="")
+
+
 def interpretar_lista(pagina_html: str) -> list[ItemPortal]:
     marco = pagina_html.find("Documentos não vigentes")
     itens: list[ItemPortal] = []
@@ -61,7 +67,7 @@ def interpretar_lista(pagina_html: str) -> list[ItemPortal]:
                 numero=nt.group(1),
                 versao=nt.group(2),
                 publicacao=date(int(pub[3]), int(pub[2]), int(pub[1])) if pub else None,
-                url=urllib.parse.urljoin(BASE, html.unescape(m.group(1))),
+                url=_url_arquivo(html.unescape(m.group(1))),
                 vigente=marco < 0 or m.start() < marco,
                 titulo=titulo,
             )
