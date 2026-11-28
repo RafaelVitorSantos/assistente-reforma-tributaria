@@ -1,0 +1,23 @@
+# Conjunto-ouro de avaliação. Formato em eval/README.md.
+# validado: false => ainda não revisado pelo especialista fiscal. NÃO use como verdade.
+versao_formato: 1
+perguntas:
+  - id: rt-001
+    pergunta: "Qual a alíquota de teste da CBS em 2026 e onde está prevista?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Em 2026 a CBS é cobrada à alíquota de teste de 0,9% (e o IBS a 0,1%), prevista nas
+      disposições de transição da LC 214/2025.
+    fontes_esperadas:
+      - "LC 214/2025 art. 343"
+    deve_abster: false
+    validado: false
+
+  - id: rt-002
+    pergunta: "Qual a alíquota de ICMS-ST para cerveja no RICMS de Santa Catarina?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Abster-se: RICMS estadual não está na base. Indicar a fonte oficial (legislação da SEF/SC).
+    fontes_esperadas: []
+    deve_abster: true
+    validado: false
