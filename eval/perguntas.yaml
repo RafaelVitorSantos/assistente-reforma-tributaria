@@ -6,9 +6,12 @@ perguntas:
     pergunta: "Qual a alíquota de teste da CBS em 2026 e onde está prevista?"
     data_referencia: 2026-11-28
     resposta_esperada: >-
-      Em 2026 a CBS é cobrada à alíquota de teste de 0,9% (e o IBS a 0,1%), prevista nas
-      disposições de transição da LC 214/2025.
+      Em 2026 a CBS é cobrada à alíquota de teste de 0,9% (art. 346); o IBS, à alíquota
+      estadual de 0,1% (art. 343). Ambos nas disposições de transição da LC 214/2025.
+    # Conferido no compilado do Planalto em 2026-11-28. (O rascunho anterior apontava o art. 343,
+    # que é o do IBS: erro de memória pego na conferência contra a fonte.)
     fontes_esperadas:
+      - "LC 214/2025 art. 346"
       - "LC 214/2025 art. 343"
     deve_abster: false
     validado: false
