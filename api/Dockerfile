@@ -16,7 +16,9 @@ COPY migrations ./migrations
 COPY alembic.ini ./
 RUN pip install --no-deps .
 
-RUN useradd --system --uid 10001 chatrt
+# Home gravável: o CLI do Claude Code (embutido no claude-agent-sdk) guarda estado em ~/.claude.
+RUN useradd --system --uid 10001 --create-home chatrt
+ENV HOME=/home/chatrt
 USER chatrt
 
 EXPOSE 8000
