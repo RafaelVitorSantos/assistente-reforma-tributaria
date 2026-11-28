@@ -125,3 +125,21 @@ fosse lido como texto normal, a regra misturaria a data antiga com a nova.
   - `regra_validacao.vigencia_inicio` passa a aceitar nulo.
   - Tabelas novas: `regra_vigencia` (com `precisao` e `fonte`), `obrigatoriedade_emissao` e `nt_diferenca`.
   - Sem início, a coluna gerada `vigencia` é **vazia**, não ilimitada.
+
+## Convenção de intervalos: semiabertos `[início, fim)` (conferido em 28/11/2026)
+
+Todas as vigências (trecho, regra_validacao, regra_vigencia, obrigatoriedade_emissao) são
+`daterange(inicio, fim, '[)')`:
+
+- **`inicio` é incluso.** É o primeiro dia de efeito.
+- **`fim` é exclusivo.** É o primeiro dia **sem** efeito, e o último dia de efeito é `fim - 1`.
+- **`fim` nulo** significa sem fim. **`inicio` nulo** (implementação futura) gera intervalo **vazio**.
+- A consulta de vigência numa data é sempre `vigencia @> :data`.
+- **Na virada não há dia com duas redações:** a anterior termina em `[…, D)` e a nova começa em `[D, …)`.
+
+Exemplo conferido no banco: o 1º período dos 157 trechos da LC 214 que mudaram de inciso no art. 544,
+III, é `[2026-01-01, 2026-01-14)`. Vale em 13/01/2026 e não vale em 14/01/2026: termina em
+**13/01/2026 inclusive**, porque a LC 227 produz efeitos desde 14/01/2026.
+
+Ao exibir datas para pessoas, o chat converte `fim` em "até `fim - 1`" (ex.: "de 1º/1/2026 a
+13/1/2026").

@@ -21,6 +21,17 @@
 **Fora do escopo** (decisão de 28/11/2026, ADR 0009): demo pública, modo BYOK e limite de uso por IP.
 Sem demo pública, não há credencial de terceiros para proteger.
 
+## Busca híbrida (Fase 2) — registrado em 28/11/2026
+
+Ponto de partida medido: na pergunta "alíquota de teste da CBS em 2026", o art. 346 da LC 214 fica fora do
+top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RRF (k=60).
+
+| Item | Detalhe |
+|---|---|
+| (a) Reranker local | `bge-reranker-v2-m3` sobre os ~30 melhores da fusão, rodando localmente como o BGE-M3, sem chave. |
+| (b) Eval de recuperação | Incluir a pergunta da alíquota de teste da CBS com **meta de top-3** para o art. 346. |
+| (c) Pesos da fusão | Ajustar os pesos (RRF, k, por lista) **só com o eval completo**, nunca a partir de casos isolados. |
+
 ## Técnico
 - Agendamento diário do coletor e tela admin (Fase 4).
 - Reranking opcional na busca híbrida (Fase 2).
