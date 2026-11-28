@@ -26,6 +26,7 @@ dev = [
     "httpx2",  # cliente do starlette.testclient (httpx puro está depreciado)
     "ruff>=0.8",
     "mypy>=1.13",
+    "types-jsonschema",
 ]
 
 [build-system]
