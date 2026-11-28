@@ -1,0 +1,33 @@
+# RASCUNHO gerado em 28/11/2026 a partir de https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp227.htm (art182).
+# Nada aqui vale como verdade até o especialista revisar e marcar `validado: true`.
+# Seletores: art58 (artigo inteiro) | art58:caput | art60.par3 | !exclusão | * (demais).
+# inicio: data AAAA-MM-DD ou 'publicacao' (data da publicação no DOU).
+norma: LC 227/2026
+clausula: art182
+vigencia_formal_inicio: 2026-01-14
+regras:
+- id: art182.inc1
+  inicio: 2027-01-01
+  seletores:
+  - art76.inc2.alc
+  - art169
+  fundamento: 'a partir de 1º de janeiro de 2027, em relação:'
+  validado: false
+- id: art182.inc2
+  inicio: null
+  seletores:
+  - art52.par4
+  - art52.par5
+  fundamento: a partir da data da eleição do Presidente do CGIBS, prevista no inciso III do § 1º do art.
+    483 da Lei Complementar nº 214, de 16 de janeiro de 2025, em relação aos §§ 4º e 5º do art. 52 desta
+    Lei Complementar; e
+  nao_interpretado: 'data não interpretada: a partir da data da eleição do Presidente do CGIBS, prevista
+    no inciso III do § 1º do art. 483 da Lei Complementar nº 214, de 16 de janeiro de 2025'
+  validado: false
+- id: art182.inc3
+  inicio: publicacao
+  padrao: true
+  seletores:
+  - '*'
+  fundamento: a partir da sua publicação, em relação aos demais dispositivos.
+  validado: false

@@ -1,0 +1,123 @@
+# RASCUNHO gerado em 28/11/2026 a partir de https://www.planalto.gov.br/ccivil_03/leis/lcp/lcp214.htm (art544).
+# Nada aqui vale como verdade até o especialista revisar e marcar `validado: true`.
+# Seletores: art58 (artigo inteiro) | art58:caput | art60.par3 | !exclusão | * (demais).
+# inicio: data AAAA-MM-DD ou 'publicacao' (data da publicação no DOU).
+norma: LC 214/2025
+clausula: art544
+vigencia_formal_inicio: 2025-01-16
+regras:
+- id: art544.inc1
+  inicio: 2025-05-01
+  seletores:
+  - art537
+  - art538
+  - art539
+  - art540
+  fundamento: a partir do primeiro dia do quarto mês subsequente ao da sua publicação, em relação aos
+    arts. 537 a 540;
+  interpretacao: quarto mês subsequente ao da publicação (16/01/2025) = 01/05/2025
+  validado: false
+- id: art544.inc2
+  inicio: 2025-01-01
+  seletores:
+  - art35
+  - art58:caput
+  - art60.par3
+  - art62
+  - art266
+  - art317
+  - art403
+  - art480
+  - art481
+  - art482
+  - art483
+  - art484
+  - art516
+  - art541
+  fundamento: a partir de 1º de janeiro de 2025, em relação aos arts. 35, 58, caput, 60, § 3º, 62, 266,
+    317, 403, 480 a 484, 516 e 541;
+  validado: false
+- id: art544.inc3
+  inicio: 2027-01-01
+  seletores:
+  - art168
+  - art169
+  - art170
+  - art171
+  - art309
+  - art310
+  - art311
+  - art312
+  - art313
+  - art314
+  - art315
+  - art444
+  - art450
+  - '!art450.par1'
+  - '!art450.par5'
+  - art461
+  - art462
+  - art467
+  - art499
+  - art500
+  - art502
+  - art504
+  - art505
+  - art506
+  - art507
+  - art509
+  - art510
+  - art511
+  - art512
+  - art513
+  - art514
+  - art515
+  - art517
+  - art519
+  - art520
+  - art521
+  - art522
+  - art523
+  - art524
+  - art525
+  - art526
+  - art527
+  - art528
+  - art529
+  - art530
+  - art531
+  - art532
+  - art533
+  - art534
+  - art542
+  fundamento: a partir de 1º de janeiro de 2027, em relação aos arts. 168 a 171, 309 a 315, 444, 450,
+    exceto os §§ 1º e 5º, 461, 462, 467, 499, 500, 502, 504 a 507, 509 a 515, 517, 519 a 534 e 542;
+  validado: false
+- id: art544.inc4
+  inicio: 2029-01-01
+  seletores:
+  - art446
+  - art447
+  - art449
+  - art450.par1
+  - art450.par5
+  - art464
+  - art465
+  - art474
+  fundamento: a partir de 1º de janeiro de 2029, em relação aos arts. 446, 447, 449, 450, §§ 1º e 5º,
+    464, 465 e 474;
+  validado: false
+- id: art544.inc5
+  inicio: 2033-01-01
+  seletores:
+  - art518
+  - art543
+  fundamento: a partir de 1º de janeiro de 2033, em relação aos arts. 518 e 543; e
+  validado: false
+- id: art544.inc6
+  inicio: 2026-01-01
+  padrao: true
+  seletores:
+  - '*'
+  fundamento: a partir de 1º de janeiro de 2026, em relação aos demais dispositivos.
+  validado: false
