@@ -22,5 +22,17 @@ Métricas do `make eval` (Fase 4):
 As fontes são referenciadas por dispositivo, não por ID de trecho, porque os IDs mudam a cada reingestão.
 O runner resolve `"LC 214/2025 art. 343"` → `chave_dispositivo` na data de referência.
 
-> Estado atual (Fase 0): só o formato e 2 exemplos. As 30 perguntas entram depois da ingestão do
-> corpus (Fase 1), para que as `fontes_esperadas` possam ser conferidas contra a base.
+Formato das fontes: `"<identificador> <dispositivo>"`. Exemplos: `"LC 214/2025 art. 544 III"`,
+`"Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"`, `"EC 132/2023 art. 2º (ADCT art. 126)"` (texto
+citado), `"LC 214/2025 Anexo XIV item 1"` (item = 1ª coluna da tabela), `"NT 2025.002 regra UB12-10"`,
+`"NT 2026.010 seção 4.1"`.
+
+**Conferência contra a base:** `python -m chatrt_ingest conferir-eval` resolve cada fonte em trecho
+vigente na data de referência e grava `docs/relatorios/eval-conferencia.md`. Sai com erro se alguma
+fonte não resolver.
+
+> Estado (Fase 1, 29/11/2026): 30 perguntas, todas com as fontes conferidas contra a base (0 não
+> resolvidas). Nenhuma está `validado: true`: a revisão do especialista fiscal é o próximo passo.
+> Cobertura: leis (rt-001, 006, 007, 008, 022 a 028), obrigatoriedade legal e combinações incertas
+> (rt-003, 004, 005, 009, 018 a 021), regras de NT, precedência entre NTs, eventos e seções (rt-010 a
+> 017) e abstenção (rt-002, 029, 030).

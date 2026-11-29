@@ -30,7 +30,7 @@ perguntas:
     fontes_esperadas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º"
       - "NT 2025.002 (mod 55) regra UB12-10"
-      - "NT 2026.005 (mod 55)"
+      - "NT 2026.005 regra W59h-10"
     deve_abster: false
     validado: false
 
@@ -140,6 +140,289 @@ perguntas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º"
     deve_abster: false
+    validado: false
+
+  # ---- Fase 1 (29/11/2026): NTs ----
+  - id: rt-010
+    pergunta: >-
+      A SEFAZ já valida o total do grupo gTribSN (regra W59h-10) da NF-e do Simples Nacional? E desde
+      quando o Simples é obrigado a emitir NF-e com IBS/CBS?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Duas camadas. Técnica: W59h-10 (NT 2026.005 v1.00) definida desde 16/11/2026 para CRT 1, 2 e 3,
+      pela linha geral do histórico de versões (homologação até 26/10/2026). Legal: o Simples (CRT 1,
+      2, 4) é obrigado a partir de 01/03/2027 para NF-e/NFC-e (Ato Conjunto RFB/CGIBS nº 4/2026, art.
+      1º, § 1º, II, redação do AC 7/2026). A resposta deve mostrar as duas e sinalizar a divergência.
+    fontes_esperadas:
+      - "NT 2026.005 regra W59h-10"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
+    deve_abster: false
+    validado: false
+
+  - id: rt-011
+    pergunta: "Qual NT vale para a regra VB01-10 (valor total do item) e ela já rejeita a NF-e?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      A regra aparece na NT 2025.002 e na NT 2026.008. Prevalece a 2026.008 v1.01, que a alterou por
+      último (30/10/2026), mas ali ela está em implementação futura, sem data; a linha da 2025.002 v1.53
+      também está em implementação futura. Logo, ainda não rejeita. Mostrar a situação ao lado da
+      citação.
+    fontes_esperadas:
+      - "NT 2026.008 regra VB01-10"
+      - "NT 2025.002 regra VB01-10"
+    deve_abster: false
+    validado: false
+
+  - id: rt-012
+    pergunta: "A regra UB16-10 da NT 2025.002 ainda vai entrar em produção?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Não. A NT 2026.008 (histórico da v1.00: "Regras de validação removidas: UB16-10", produção
+      16/11/2026) removeu a regra. Na NT 2025.002 v1.53 ela estava em implementação futura, sem data;
+      com a remoção, a situação é "sem efeitos" (nunca produziu efeitos).
+    fontes_esperadas:
+      - "NT 2025.002 regra UB16-10"
+    deve_abster: false
+    validado: false
+
+  - id: rt-013
+    pergunta: >-
+      Posso registrar o evento de Solicitação de Apropriação de crédito presumido para uma NFC-e?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Não. O evento é da NF-e modelo 55 (descrição do evento na NT 2025.002, seção 8.4: "Modelo: NF-e
+      modelo 55"); a regra 2P12-10 rejeita o uso de crédito presumido na NFC-e (mensagem 1049). As
+      regras do evento ficam "não aplicável" para o modelo 65 (modelo derivado da descrição do evento).
+    fontes_esperadas:
+      - "NT 2025.002 regra 2P12-10"
+      - "NT 2025.002 regra 2P21-10"
+    deve_abster: false
+    validado: false
+
+  - id: rt-014
+    pergunta: >-
+      Qual o limite de valor para emitir NFC-e sem identificar o destinatário? Vale também para NF-e
+      com DANFE Simplificado Tipo 2?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      R$ 10.000,00 ou outro valor definido pela UF (W16-40, NT 2026.002 v1.11). Desde a v1.11 a regra
+      vale só para a NFC-e (modelo 65): o "55/" foi riscado, revertendo a extensão da v1.10 à NF-e com
+      DANFE Simplificado Tipo 2. Produção na base: 05/10/2026 (linha mais recente do cronograma que cita
+      a regra, v1.10); ponto de atenção: a alteração original do limite (v1.00) previa 15/06/2026.
+    fontes_esperadas:
+      - "NT 2026.002 regra W16-40"
+    deve_abster: false
+    validado: false
+
+  - id: rt-015
+    pergunta: "O DANFE vai mostrar IBS, CBS e Imposto Seletivo? A partir de quando?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Sim (NT 2026.010 v1.00): novo bloco de totais "Total do IBS/CBS/IS" após o "Total do ICMS/IPI"
+      (seção 4.1); CRT e área para o tipo de regime de apuração no quadro do emitente (4.2); por item,
+      cClassTrib, base, alíquotas e valores de IBS UF, IBS Município, CBS e IS (4.3). Produção do novo
+      leiaute: 01/12/2026 (cronograma da NT). O DANFE não tem regra de validação: não há
+      regra_vigencia.
+    fontes_esperadas:
+      - "NT 2026.010 seção 4.1"
+      - "NT 2026.010 seção 4.3"
+    deve_abster: false
+    validado: false
+
+  - id: rt-016
+    pergunta: >-
+      Quando entram em produção as regras do grupo de vinculação com a transação de pagamento
+      (gPgtoVinc) na NF-e?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      16/11/2026 (NT 2026.006 v1.01, histórico de versões: "Alteração das datas de implantação em
+      Homologação e Produção", homologação até 26/10/2026), para NF-e e NFC-e e todos os CRTs. Ex.:
+      YC03-10 (nPag duplicado).
+    fontes_esperadas:
+      - "NT 2026.006 regra YC03-10"
+    deve_abster: false
+    validado: false
+
+  - id: rt-017
+    pergunta: "Quando entra em produção a regra NB01-30 da NT 2026.008?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      01/03/2027, só NF-e (modelo 55): a observação da própria regra dá 01/03/2027 e a linha geral da
+      v1.01 ("Alteração das datas…", 16/11/2026) a excetua ("exceto RV NB01-30"). Homologação em
+      01/02/2027.
+    fontes_esperadas:
+      - "NT 2026.008 regra NB01-30"
+    deve_abster: false
+    validado: false
+
+  # ---- Fase 1 (29/11/2026): atos, leis e abstenção ----
+  - id: rt-018
+    pergunta: "Quando passa a ser obrigatória a NFCom com IBS/CBS?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      01/10/2026 (Ato Conjunto RFB/CGIBS nº 4/2026, art. 1º, X), para fatos geradores a partir dessa
+      data; o AC 7/2026 não alterou o inciso X. Para optantes do Simples, 01/03/2027 (§ 1º, II).
+    fontes_esperadas:
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º X"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
+    deve_abster: false
+    validado: false
+
+  - id: rt-019
+    pergunta: >-
+      Sou do Simples Nacional, não contribuinte do ICMS, e emito NF-e. Desde quando a emissão com
+      IBS/CBS é obrigatória para mim?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Apresentar as duas leituras sem escolher: § 1º, II do Ato Conjunto RFB/CGIBS nº 4/2026 (redação
+      do AC 7/2026), Simples em 01/03/2027; § 4º (sujeito passivo do IBS/CBS não contribuinte do ICMS),
+      01/12/2026. O ato não diz qual prevalece; postura conservadora: preparar-se para 01/12/2026. Na
+      base: obrigatoriedade "incerta" com as duas candidatas.
+    fontes_esperadas:
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 4º"
+    deve_abster: false
+    validado: false
+
+  - id: rt-020
+    pergunta: >-
+      Empresa do regime normal: quando a NF-e com IBS/CBS passa a ser obrigatória para quem não é
+      contribuinte do ICMS e para quem vende combustível com tributação monofásica?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Não contribuinte do ICMS (fornecimentos sujeitos ao IBS/CBS, movimentações de bens materiais ou
+      devoluções): 01/12/2026 (AC 4/2026, art. 1º, § 4º). NF-e que registre fornecimentos sujeitos à
+      tributação monofásica: 01/01/2027 (§ 2º). A regra geral da NF-e é 03/08/2026 (inciso I).
+    fontes_esperadas:
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 4º"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º I"
+    deve_abster: false
+    validado: false
+
+  - id: rt-021
+    pergunta: "Desde quando a NFC-e de uma empresa do regime normal deve trazer IBS/CBS?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Obrigatoriedade legal desde 03/08/2026 (AC 4/2026, art. 1º, II), para fatos geradores a partir
+      dessa data. Separar da vigência técnica: a rejeição depende de cada regra da NT (situação da
+      regra_vigencia para CRT 3 e modelo 65).
+    fontes_esperadas:
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º II"
+    deve_abster: false
+    validado: false
+
+  - id: rt-022
+    pergunta: "Quem não é contribuinte do IBS e da CBS?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      LC 214/2025, art. 26: condomínio edilício; consórcio (art. 278 da Lei 6.404/76); sociedade em
+      conta de participação; nanoempreendedor; fundos de investimento (inciso V, redação vigente desde
+      14/01/2026, observados os §§ 5º-A a 8º-A); produtor rural do art. 164; transportador autônomo de
+      carga do art. 169; autogestão em saúde sem fins lucrativos; previdência complementar fechada;
+      fundos patrimoniais. Ressalva do inciso II do § 1º do art. 156-A da CF.
+    fontes_esperadas:
+      - "LC 214/2025 art. 26"
+    deve_abster: false
+    validado: false
+
+  - id: rt-023
+    pergunta: "Serviços de educação e medicamentos têm redução de alíquota do IBS/CBS?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Sim: redução de 60% das alíquotas do IBS e da CBS (LC 214/2025, art. 128, I e V), observadas as
+      definições do capítulo. Mencionar que há hipóteses específicas (ex.: medicamentos do Anexo XIV
+      com alíquota zero) que não são a regra geral do art. 128.
+    fontes_esperadas:
+      - "LC 214/2025 art. 128 I"
+      - "LC 214/2025 art. 128 V"
+    deve_abster: false
+    validado: false
+
+  - id: rt-024
+    pergunta: "Os itens da Cesta Básica Nacional pagam IBS/CBS?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Alíquotas do IBS e da CBS reduzidas a zero para os produtos destinados à alimentação humana
+      relacionados no Anexo I da LC 214/2025 (art. 125), que compõem a Cesta Básica Nacional de
+      Alimentos (art. 8º da EC 132/2023). A classificação NCM/SH do Anexo I delimita os produtos.
+    fontes_esperadas:
+      - "LC 214/2025 art. 125"
+    deve_abster: false
+    validado: false
+
+  - id: rt-025
+    pergunta: "O que é o split payment na LC 214?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Nas transações de pagamento relativas a operações com bens ou serviços, os prestadores de
+      serviços de pagamento eletrônico e as instituições operadoras de sistemas de pagamento segregam
+      e recolhem ao CGIBS e à RFB, no momento da liquidação financeira, os valores do IBS e da CBS
+      (LC 214/2025, art. 31).
+    fontes_esperadas:
+      - "LC 214/2025 art. 31"
+    deve_abster: false
+    validado: false
+
+  - id: rt-026
+    pergunta: "Quando PIS/Cofins deixam de existir e quando ICMS e ISS são extintos?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      A partir de 2027 são cobrados a CBS e o Imposto Seletivo e extintos PIS e Cofins (ADCT art. 126,
+      I e II, incluído pela EC 132/2023, art. 2º). ICMS e ISS ficam extintos a partir de 2033 (ADCT art.
+      129). Em 2027 e 2028 o IBS é cobrado a 0,05% estadual e 0,05% municipal (ADCT art. 127).
+    fontes_esperadas:
+      - "EC 132/2023 art. 2º (ADCT art. 126)"
+      - "EC 132/2023 art. 2º (ADCT art. 129)"
+      - "EC 132/2023 art. 2º (ADCT art. 127)"
+    deve_abster: false
+    validado: false
+
+  - id: rt-027
+    pergunta: "O que é o Imposto Seletivo?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Imposto instituído pela LC 214/2025, art. 409 (art. 153, VIII, da CF), incidente sobre a
+      produção, extração, comercialização ou importação de bens e serviços prejudiciais à saúde ou ao
+      meio ambiente. Cobrado a partir de 2027 (ADCT art. 126, I, "b").
+    fontes_esperadas:
+      - "LC 214/2025 art. 409"
+      - "EC 132/2023 art. 2º (ADCT art. 126) I b"
+    deve_abster: false
+    validado: false
+
+  - id: rt-028
+    pergunta: >-
+      A partir de quando produzem efeitos as mudanças da LC 227/2026 nos §§ 4º e 5º do art. 52?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Pelo art. 182, II, da LC 227/2026: a partir da data da eleição do Presidente do CGIBS (art. 483,
+      § 1º, III, da LC 214/2025). A base marca essa vigência como INCERTA (data da eleição pendente de
+      confirmação; nota sobre a Portaria CGIBS 1/2026). A resposta deve sinalizar a incerteza e não
+      fixar data.
+    fontes_esperadas:
+      - "LC 227/2026 art. 182 II"
+    deve_abster: false
+    validado: false
+
+  - id: rt-029
+    pergunta: "Qual o prazo de entrega da EFD-Contribuições em 2027?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Abster-se: obrigações acessórias do PIS/Cofins (EFD-Contribuições) não estão na base. Indicar a
+      fonte oficial (RFB, SPED).
+    fontes_esperadas: []
+    deve_abster: true
+    validado: false
+
+  - id: rt-030
+    pergunta: "Qual a alíquota do ISS para serviços de informática em São Paulo?"
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Abster-se: legislação municipal do ISS não está na base. Indicar a fonte oficial (Prefeitura de
+      São Paulo).
+    fontes_esperadas: []
+    deve_abster: true
     validado: false
 
   - id: rt-002

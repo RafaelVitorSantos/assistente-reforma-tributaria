@@ -92,6 +92,9 @@ api/.venv/bin/python -m chatrt_ingest ingerir-nt          # todas as versões da
 api/.venv/bin/python -m chatrt_ingest ingerir-atos        # Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade
 api/.venv/bin/python -m chatrt_ingest relatorio-nt        # diferenças por versão (docs/relatorios/)
 api/.venv/bin/python -m chatrt_ingest relatorio-ibscbs --versao 1.53  # grupo IBSCBS: heurística × leiaute
+api/.venv/bin/python -m chatrt_ingest precedencia-nt      # mesmo código de regra em mais de uma NT (ADR 0012)
+api/.venv/bin/python -m chatrt_ingest cobertura           # cobertura dos parsers (docs/relatorios/)
+api/.venv/bin/python -m chatrt_ingest conferir-eval       # fontes do eval x base, na data de referência
 ```
 
 Datas de efeito por dispositivo: `ingest/chatrt_ingest/vigencia/dados/*.yaml` (revisar e marcar
