@@ -163,3 +163,79 @@ def conferir(engine: Engine, arquivo: Path) -> tuple[str, int]:
             )
     linhas += ["", f"**Fontes não resolvidas: {falhas}.**"]
     return "\n".join(linhas) + "\n", falhas
+
+
+def revisao(engine: Engine, arquivo: Path) -> str:
+    """docs/revisao-eval.md: cada pergunta, a resposta esperada e o TEXTO INTEGRAL dos trechos-fonte
+    vigentes na data de referência; perguntas de interpretação jurídica em destaque."""
+    dados: dict[str, Any] = yaml.safe_load(arquivo.read_text(encoding="utf-8"))
+    perguntas = sorted(dados["perguntas"], key=lambda p: p["id"])
+    interp = [p for p in perguntas if p.get("interpretacao")]
+    out = [
+        "# Revisão do eval",
+        "",
+        "Gerado por `python -m chatrt_ingest revisao-eval`. Para cada pergunta: a resposta",
+        "esperada e, ao lado, o texto integral dos trechos-fonte **vigentes na data de",
+        "referência**, "
+        "como estão na base. Marque `validado: true` em `eval/perguntas.yaml` depois de conferir.",
+        "",
+        f"**{len(interp)} perguntas dependem de interpretação jurídica** (⚖️): "
+        + ", ".join(p["id"] for p in interp)
+        + ".",
+        "",
+    ]
+    with engine.connect() as c:
+        for p in perguntas:
+            marca = " ⚖️" if p.get("interpretacao") else ""
+            out += [
+                f"## {p['id']}{marca}: {p['pergunta'].strip()}",
+                "",
+                f"- **Data de referência:** {p['data_referencia']}"
+                + (" · **deve abster-se**" if p["deve_abster"] else ""),
+            ]
+            if p.get("interpretacao"):
+                out.append(f"- ⚖️ **Interpretação jurídica:** {p['interpretacao']}")
+            out += ["", "**Resposta esperada**", "", p["resposta_esperada"].strip(), ""]
+            if not p["fontes_esperadas"]:
+                out += ["_Sem fontes: a base não cobre o assunto._", ""]
+            for f in p["fontes_esperadas"]:
+                r = resolver(engine, f, p["data_referencia"])
+                out += [f"**Fonte: {f}** ({'ok' if r.ok else 'NÃO RESOLVIDA'}: {r.detalhe})", ""]
+                if not r.ok:
+                    continue
+                trechos = c.execute(
+                    text("""SELECT t.id, t.caminho_hierarquico, t.vigencia, t.texto, d.versao
+                    FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+                    WHERE t.id = ANY(:ids) ORDER BY t.ordem, t.chave_dispositivo"""),
+                    {"ids": r.trechos[:60]},
+                ).all()
+                for t in trechos:
+                    texto = t.texto.replace("\n", " ").strip()
+                    fim = t.vigencia.upper if t.vigencia.upper else "∞"
+                    vig = f"[{t.vigencia.lower}, {fim})"
+                    out += [f"> **[{t.id}] {t.caminho_hierarquico}** — vigência {vig}", ">"]
+                    out += [f"> {texto}", ""]
+                if len(r.trechos) > 60:
+                    out += [f"_(+{len(r.trechos) - 60} trechos omitidos)_", ""]
+                if r.chave and r.chave.startswith("regra:"):
+                    sit = c.execute(
+                        text("""SELECT rv.modelo, rv.crt, rv.situacao, rv.vigencia_inicio,
+                            rv.vigencia_fim FROM regra_vigencia rv
+                        JOIN regra_validacao rr ON rr.id = rv.regra_validacao_id
+                        WHERE rr.trecho_id = ANY(:ids) ORDER BY 1, 2"""),
+                        {"ids": r.trechos},
+                    ).all()
+                    if sit:
+                        out.append(
+                            "Situação (`regra_vigencia`): "
+                            + "; ".join(
+                                f"{x.modelo}/CRT {x.crt}: {x.situacao}"
+                                + (f" desde {x.vigencia_inicio}" if x.vigencia_inicio else "")
+                                + (f" até {x.vigencia_fim}" if x.vigencia_fim else "")
+                                for x in sit
+                            )
+                        )
+                        out.append("")
+            out.append("---")
+            out.append("")
+    return "\n".join(out) + "\n"

@@ -11,6 +11,7 @@
 | `fontes_esperadas`   | list[str]   | dispositivos esperados: `"LC 214/2025 art. 343"`, `"NT 2025.002 regra UB12-10"` |
 | `deve_abster`        | bool        | `true` quando a base não cobre o assunto                                  |
 | `validado`           | bool        | `true` só depois da revisão do especialista fiscal                        |
+| `interpretacao`      | str (opcional) | por que a pergunta depende de interpretação jurídica (destaque na revisão) |
 
 Métricas do `make eval` (Fase 4):
 

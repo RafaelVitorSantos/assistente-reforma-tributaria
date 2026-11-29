@@ -179,6 +179,28 @@ def grupo_ibscbs(regra: RegraNT, xpaths: dict[str, str | None]) -> bool | None:
     return xp == XPATH_IBSCBS or xp.startswith(XPATH_IBSCBS + "/")
 
 
+def _extensoes(
+    historia: list[tuple[str, tuple[int, ...]]],
+) -> tuple[dict[int, str], dict[str, frozenset[int]]]:
+    """Da história dos modelos de uma regra (versões em ordem): a versão em que cada modelo entrou
+    (início da última sequência contínua) e os modelos ACRESCENTADOS em cada versão."""
+    intro: dict[int, str] = {}
+    ext: dict[str, frozenset[int]] = {}
+    anterior: frozenset[int] | None = None
+    for versao, mods in historia:
+        atual = frozenset(mods)
+        if anterior is not None and atual - anterior and anterior:
+            ext[versao] = atual - anterior
+        for m in atual:
+            if anterior is None or m not in anterior:
+                intro[m] = versao
+        for m in list(intro):
+            if m not in atual:
+                del intro[m]
+        anterior = atual
+    return intro, ext
+
+
 def calcular(
     regras: list[RegraNT],
     cronograma: list[LinhaCronograma],
@@ -188,6 +210,8 @@ def calcular(
     xpaths: dict[str, str | None] | None = None,
     historico: bool = False,
     nota_derivada: str = NOTA_DERIVADA,
+    historia_modelos: dict[str, list[tuple[str, tuple[int, ...]]]] | None = None,
+    datas_confirmadas: dict[tuple[str, int], tuple[str, str]] | None = None,
 ) -> dict[str, VigenciaRegra]:
     """`crts_definidos_pela_nt`: CRTs cuja data a própria NT dá (NT 2025.002: só o 3; NT 2026.005,
     específica do Simples: 1, 2 e 3; NTs posteriores: todos). `nt_mei_sem_ibscbs`: a NT 2026.005 já
@@ -197,7 +221,13 @@ def calcular(
     versões. Linhas GERAIS (sem regra citada, com data de produção, ex.: "Alteração das datas de
     implantação") valem para todas as regras, menos as excetuadas ("exceto RV NB01-30"). Entre
     linhas gerais e linhas que citam a regra, vale a de versão mais recente; empate: a que cita a
-    regra. A observação da própria regra continua valendo antes de tudo."""
+    regra. A observação da própria regra continua valendo antes de tudo.
+
+    `historia_modelos` (especialista, 29/11/2026): a data de uma linha do cronograma vale para a
+    ALTERAÇÃO que ela introduz, não para a regra inteira. Para cada modelo, só contam as linhas a
+    partir da versão em que o modelo entrou na regra; e a linha de uma versão que estendeu a regra a
+    outro modelo (ex.: W16-40 na v1.10 da NT 2026.002, 65 -> 55/65) só vale para o modelo
+    acrescentado."""
     rotulo = ROTULO_HISTORICO if historico else ROTULO_CRONOGRAMA
     citacoes: dict[str, list[LinhaCronograma]] = {}
     for linha in cronograma:
@@ -226,32 +256,67 @@ def calcular(
             linhas = [x[3] for x in ordem]
         else:
             linhas = sorted(citacoes.get(codigo, []), key=lambda x: chave_versao(x.versao))
-        candidatas: list[Vig] = []
-        for linha in reversed(linhas):  # mais recente primeiro
-            d = _ultima_data(linha.producao)
-            if d is not None:
-                candidatas.append(_vig_de_linha(linha, d, rotulo=rotulo))
-        # (1) observação > (2) linha mais recente > (3) antigas > (4) derivada
-        if None in obs.producao or 3 in obs.producao:
-            base = obs.producao.get(3) or obs.producao[None]
-            descartadas = [v.__dict__ for v in candidatas]
-        elif candidatas:
-            base, descartadas = candidatas[0], [v.__dict__ for v in candidatas[1:]]
-        elif entrada is not None:
-            linha_e, d_e = entrada
-            base = Vig(
-                "definida",
-                d_e.inicio,
-                d_e.precisao,
-                f"derivada: {rotulo} v{linha_e.versao}, linha '{linha_e.descricao[:70]}'",
-                nota_derivada,
-            )
-        else:
-            base = Vig("incerta", fonte="sem data na NT", nota="nem observação nem cronograma")
-        if obs.homologacao:
-            base = Vig(
-                base.situacao, base.inicio, base.precisao, base.fonte, base.nota, obs.homologacao
-            )
+
+        def escolher(
+            linhas_m: list[LinhaCronograma], obs: _Observacoes = obs
+        ) -> tuple[Vig, list[dict[str, Any]]]:
+            candidatas: list[Vig] = []
+            for linha in reversed(linhas_m):  # mais recente primeiro
+                d = _ultima_data(linha.producao)
+                if d is not None:
+                    candidatas.append(_vig_de_linha(linha, d, rotulo=rotulo))
+            # (1) observação > (2) linha mais recente > (3) antigas > (4) derivada
+            desc: list[dict[str, Any]] = []
+            if None in obs.producao or 3 in obs.producao:
+                b = obs.producao.get(3) or obs.producao[None]
+                desc = [v.__dict__ for v in candidatas]
+            elif candidatas:
+                b, desc = candidatas[0], [v.__dict__ for v in candidatas[1:]]
+            elif entrada is not None:
+                linha_e, d_e = entrada
+                b = Vig(
+                    "definida",
+                    d_e.inicio,
+                    d_e.precisao,
+                    f"derivada: {rotulo} v{linha_e.versao}, linha '{linha_e.descricao[:70]}'",
+                    nota_derivada,
+                )
+            else:
+                b = Vig("incerta", fonte="sem data na NT", nota="nem observação nem cronograma")
+            if obs.homologacao:
+                b = Vig(b.situacao, b.inicio, b.precisao, b.fonte, b.nota, obs.homologacao)
+            return b, desc
+
+        intro, ext = _extensoes((historia_modelos or {}).get(codigo, []))
+        bases: dict[int, Vig] = {}
+        for m in r.modelos:
+            linhas_m = [
+                x
+                for x in linhas
+                if (m not in intro or chave_versao(x.versao) >= chave_versao(intro[m]))
+                and (not ext.get(x.versao) or m in ext[x.versao])
+            ]
+            if linhas_m != linhas:
+                b_m, _d = escolher(linhas_m)
+                nota_ext = (
+                    f"data da alteração que introduziu o modelo {m} (v{intro[m]})"
+                    if m in intro and ext.get(intro[m])
+                    else "linhas que estenderam a regra a outro modelo não contam para este"
+                )
+                bases[m] = Vig(
+                    b_m.situacao,
+                    b_m.inicio,
+                    b_m.precisao,
+                    b_m.fonte,
+                    " | ".join(x for x in (b_m.nota, nota_ext) if x),
+                    b_m.homologacao,
+                )
+        for m in r.modelos:
+            if conf := (datas_confirmadas or {}).get((codigo, m)):
+                bases[m] = Vig("definida", conf[0], "dia", conf[1], "data por modelo confirmada")
+        base, descartadas = escolher(linhas)
+        if r.modelos and min(r.modelos) in bases:
+            base = bases[min(r.modelos)]
 
         por: dict[tuple[int, int], Vig] = {}
         for modelo in (55, 65):
@@ -273,7 +338,7 @@ def calcular(
                         nota=f"campo {campo_da_regra(r)} em {XPATH_IBSCBS} (leiaute da NT)",
                     )
                 elif crt in crts_definidos_pela_nt:
-                    v = _com_ano(obs.ano_minimo, base)
+                    v = _com_ano(obs.ano_minimo, bases.get(modelo, base))
                 else:
                     v = Vig(
                         "implementacao_futura",

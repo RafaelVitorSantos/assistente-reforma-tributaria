@@ -27,6 +27,7 @@ from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
 from chatrt_ingest.cobertura import relatorio as relatorio_cobertura
 from chatrt_ingest.embutir import embutir_pendentes
 from chatrt_ingest.eval_conferir import conferir as conferir_eval
+from chatrt_ingest.eval_conferir import revisao as revisao_eval
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
 from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
 from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
@@ -38,6 +39,7 @@ from chatrt_ingest.nt.pipeline_nt import (
     vincular_secao_mei,
 )
 from chatrt_ingest.nt.precedencia import aplicar as aplicar_precedencia
+from chatrt_ingest.nt.precedencia import marcar_alerta_adiamento
 from chatrt_ingest.nt.precedencia import relatorio as relatorio_precedencia
 from chatrt_ingest.nt.relatorio import relatorio_diferencas, relatorio_grupo_ibscbs
 from chatrt_ingest.parsers import parse_planalto
@@ -153,6 +155,7 @@ def cmd_ingerir_nt(args: argparse.Namespace) -> None:
             print(f"   v{versao}: {d}")
     cmd_precedencia_nt(args)
     print(f"linhas do MEI ligadas à NT 2026.005 seção 2.3: {vincular_secao_mei(_engine())}")
+    print(f"linhas com alerta de adiamento (03/08/2026): {marcar_alerta_adiamento(_engine())}")
 
 
 def cmd_precedencia_nt(_args: argparse.Namespace) -> None:
@@ -217,6 +220,12 @@ def cmd_cobertura(_args: argparse.Namespace) -> None:
     print(f"cobertura gravada em {destino}")
 
 
+def cmd_revisao_eval(_args: argparse.Namespace) -> None:
+    destino = Path("docs/revisao-eval.md")
+    destino.write_text(revisao_eval(_engine(), Path("eval/perguntas.yaml")), encoding="utf-8")
+    print(f"revisão do eval gravada em {destino}")
+
+
 def cmd_conferir_eval(_args: argparse.Namespace) -> None:
     md, falhas = conferir_eval(_engine(), Path("eval/perguntas.yaml"))
     Path("docs/relatorios/eval-conferencia.md").write_text(md, encoding="utf-8")
@@ -253,6 +262,7 @@ def main(argv: list[str] | None = None) -> None:
         "--com-base", action="store_true", help="compara com o CRT 4 gravado na base (antes)"
     )
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
+    sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
     sub.add_parser("precedencia-nt", help="mesmo código de regra em mais de uma NT (ADR 0012)")
     at = sub.add_parser(
@@ -276,6 +286,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_relatorio_ibscbs(args)
     elif args.cmd == "cobertura":
         cmd_cobertura(args)
+    elif args.cmd == "revisao-eval":
+        cmd_revisao_eval(args)
     elif args.cmd == "conferir-eval":
         cmd_conferir_eval(args)
     elif args.cmd == "precedencia-nt":

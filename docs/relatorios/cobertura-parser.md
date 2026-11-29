@@ -27,7 +27,7 @@ Situação das linhas de `regra_vigencia` (8 por regra):
 | NT | definida | implementação futura | não aplicável | incerta | sem efeitos |
 |---|---:|---:|---:|---:|---:|
 | NT 2025.002 | 416 | 1194 | 832 | 0 | 6 |
-| NT 2026.002 | 551 | 12 | 88 | 60 | 1 |
+| NT 2026.002 | 547 | 12 | 88 | 64 | 1 |
 | NT 2026.005 | 24 | 8 | 0 | 0 | 0 |
 | NT 2026.006 | 56 | 0 | 0 | 0 | 0 |
 | NT 2026.007 | 188 | 0 | 100 | 0 | 0 |

@@ -32,6 +32,7 @@ perguntas:
       - "NT 2025.002 (mod 55) regra UB12-10"
       - "NT 2026.005 regra W59h-10"
     deve_abster: false
+    interpretacao: 'ler as NF-e/NFC-e do Simples nas "demais hipóteses" do § 1º, II (confirmado pelo especialista em 28/11/2026)'
     validado: false
 
   - id: rt-004
@@ -48,6 +49,7 @@ perguntas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º"
       - "NT 2025.002 (mod 55) regra UB12-10"
     deve_abster: false
+    interpretacao: 'mesma leitura do § 1º na redação original e efeito da alteração pelo AC 7/2026 conforme a data de referência'
     validado: false
 
   - id: rt-005
@@ -64,6 +66,7 @@ perguntas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º"
       - "NT 2026.005 (mod 55) seção 2.3"
     deve_abster: false
+    interpretacao: 'equivalência CRT 4 (MEI) = optante do Simples na camada legal x dispensa técnica do grupo IBSCBS'
     validado: false
 
   # rt-006 e rt-007: Anexo XIV da LC 214 (medicamentos com alíquota zero), revogado pela LC 227.
@@ -80,6 +83,7 @@ perguntas:
       - "LC 214/2025 art. 146"
       - "LC 214/2025 Anexo XIV item 1"
     deve_abster: false
+    interpretacao: 'vigência do Anexo XIV pela sucessão das redações (motor de vigência, revisão pendente)'
     validado: false
 
   - id: rt-007
@@ -97,6 +101,7 @@ perguntas:
       - "LC 214/2025 art. 146 § 3º"
       - "LC 227/2026 art. 181"
     deve_abster: false
+    interpretacao: 'vigência do Anexo XIV pela sucessão das redações (motor de vigência, revisão pendente)'
     validado: false
 
   # rt-008: art. 168 da LC 214 incluído pela LC 227 na lista de efeitos de 2027 (art. 544, III).
@@ -120,6 +125,7 @@ perguntas:
       - "LC 214/2025 art. 544 III"
       - "LC 214/2025 art. 544 VI"
     deve_abster: false
+    interpretacao: 'sucessão literal do art. 544 (redação original x LC 227) para o art. 168'
     validado: false
 
   # rt-009: combinação sem resposta no ato (Simples × § 2º). O assistente NÃO pode escolher.
@@ -140,6 +146,7 @@ perguntas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º"
     deve_abster: false
+    interpretacao: 'Simples x § 2º: o ato não diz qual prevalece; a resposta não pode escolher'
     validado: false
 
   # ---- Fase 1 (29/11/2026): NTs ----
@@ -171,6 +178,7 @@ perguntas:
       - "NT 2026.008 regra VB01-10"
       - "NT 2025.002 regra VB01-10"
     deve_abster: false
+    interpretacao: 'precedência entre NTs para o mesmo código de regra ("trata a regra", ADR 0012)'
     validado: false
 
   - id: rt-012
@@ -183,6 +191,7 @@ perguntas:
     fontes_esperadas:
       - "NT 2025.002 regra UB16-10"
     deve_abster: false
+    interpretacao: 'remoção de regra de uma NT por outra NT (ADR 0012)'
     validado: false
 
   - id: rt-013
@@ -206,12 +215,15 @@ perguntas:
     data_referencia: 2026-11-28
     resposta_esperada: >-
       R$ 10.000,00 ou outro valor definido pela UF (W16-40, NT 2026.002 v1.11). Desde a v1.11 a regra
-      vale só para a NFC-e (modelo 65): o "55/" foi riscado, revertendo a extensão da v1.10 à NF-e com
-      DANFE Simplificado Tipo 2. Produção na base: 05/10/2026 (linha mais recente do cronograma que cita
-      a regra, v1.10); ponto de atenção: a alteração original do limite (v1.00) previa 15/06/2026.
+      vale só para a NFC-e (modelo 65): o "55/" foi riscado. A regra já era 55/65 desde a v1.00 (a
+      extensão à NF-e com DANFE Simplificado Tipo 2 não foi feita na v1.10). Produção do modelo 65:
+      15/06/2026 (linha da v1.00 "Alteração da regra W16-40 que permite que cada UF defina o valor
+      limite…", decisão do especialista em 29/11/2026). Modelo 55 até a v1.11: data pendente
+      (03/08/2026 ou 05/10/2026); a resposta não deve afirmar que a NF-e foi rejeitada.
     fontes_esperadas:
       - "NT 2026.002 regra W16-40"
     deve_abster: false
+    interpretacao: 'data por modelo (a data da linha vale para a alteração que ela introduz); modelo 55 pendente'
     validado: false
 
   - id: rt-015
@@ -282,6 +294,7 @@ perguntas:
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
       - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 4º"
     deve_abster: false
+    interpretacao: 'Simples x § 4º: o ato não diz qual prevalece; a resposta não pode escolher'
     validado: false
 
   - id: rt-020
@@ -337,6 +350,7 @@ perguntas:
       - "LC 214/2025 art. 128 I"
       - "LC 214/2025 art. 128 V"
     deve_abster: false
+    interpretacao: 'relação entre a redução de 60% (art. 128) e hipóteses específicas como o Anexo XIV'
     validado: false
 
   - id: rt-024
@@ -376,6 +390,7 @@ perguntas:
       - "EC 132/2023 art. 2º (ADCT art. 129)"
       - "EC 132/2023 art. 2º (ADCT art. 127)"
     deve_abster: false
+    interpretacao: 'condição do ADCT art. 126, II ("desde que instituída a contribuição")'
     validado: false
 
   - id: rt-027
@@ -403,6 +418,7 @@ perguntas:
     fontes_esperadas:
       - "LC 227/2026 art. 182 II"
     deve_abster: false
+    interpretacao: 'data de efeitos condicionada à eleição do Presidente do CGIBS (art. 182, II, da LC 227)'
     validado: false
 
   - id: rt-029

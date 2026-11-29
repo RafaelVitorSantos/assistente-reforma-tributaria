@@ -425,3 +425,107 @@ def test_precedencia_entre_nts_encerra_a_anterior(banco_limpo: Engine, tmp_path:
     assert "[precedência] prevalece NT 2026.999 v1.00" in linha.nota
     # idempotente
     assert aplicar(banco_limpo).mudancas == []
+
+
+def test_extensoes_da_historia_de_modelos() -> None:
+    from chatrt_ingest.nt.vigencia_nt import _extensoes
+
+    intro, ext = _extensoes([("1.00", (65,)), ("1.10", (55, 65)), ("1.11", (65,))])
+    assert intro == {65: "1.00"}  # o 55 saiu na 1.11
+    assert ext == {"1.10": frozenset({55})}
+    intro, ext = _extensoes([("1.00", (65,)), ("1.10", (55, 65))])
+    assert intro == {65: "1.00", 55: "1.10"}
+
+
+def test_data_da_linha_vale_para_a_alteracao_que_ela_introduz() -> None:
+    # regra só 55 na v1.00 (linha da v1.00: 15/06/2026); v1.10 estende ao 65 (linha da v1.10:
+    # 05/10/2026). A linha da v1.10 vale só para o 65; o 55 continua com a da v1.00.
+    def d(valor: str) -> DataNT:
+        return DataNT(valor, f"{valor[6:]}-{valor[3:5]}-{valor[:2]}", "dia")
+
+    cron = [
+        LinhaCronograma("1.00", "Alteração da regra X", ["X-10"], [], [d("15/06/2026")], [], 3),
+        LinhaCronograma("1.10", "Extensão ao 65", ["X-10"], [], [d("05/10/2026")], [], 3),
+    ]
+    hist = {"X-10": [("1.00", (55,)), ("1.10", (55, 65))]}
+    v = calcular([_regra("X-10", modelos=(55, 65))], cron, historia_modelos=hist)["X-10"]
+    assert v.por_crt_modelo[(3, 55)].inicio == "2026-06-15"
+    assert v.por_crt_modelo[(3, 65)].inicio == "2026-10-05"
+    # sem história, vale a linha mais recente para os dois (comportamento anterior)
+    v0 = calcular([_regra("X-10", modelos=(55, 65))], cron)["X-10"]
+    assert v0.por_crt_modelo[(3, 55)].inicio == "2026-10-05"
+
+
+def test_data_por_modelo_confirmada() -> None:
+    cron = [
+        LinhaCronograma(
+            "1.10", "x", ["W16-40"], [], [DataNT("05/10/2026", "2026-10-05", "dia")], [], 3
+        )
+    ]
+    conf = {("W16-40", 65): ("2026-06-15", "linha v1.00")}
+    v = calcular([_regra("W16-40", modelos=(65,))], cron, datas_confirmadas=conf)["W16-40"]
+    assert (v.por_crt_modelo[(3, 65)].inicio, v.producao_crt3.inicio) == (
+        "2026-06-15",
+        "2026-06-15",
+    )
+
+
+@pytest.mark.integracao
+def test_w16_40_modelo_65_pela_linha_da_v100(banco_limpo: Engine, tmp_path: Path) -> None:
+    from chatrt_ingest.nt.pipeline_nt import DATAS_POR_MODELO_CONFIRMADAS
+
+    assert ("W16-40", 65) in DATAS_POR_MODELO_CONFIRMADAS["2026.002"]
+    fonte = FonteNT("2026.002", "nfe", frozenset({1, 2, 3, 4}))
+    ingerir_nt(
+        banco_limpo,
+        fonte,
+        [
+            _versao("nt2026002_v100_w16_crono.pdf", "1.00", date(2026, 5, 25)),
+            _versao("nt2026002_v110_w16_crono.pdf", "1.10", date(2026, 8, 4)),
+            _versao("nt2026002_v111_w16_crono.pdf", "1.11", date(2026, 10, 1)),
+        ],
+        dir_cache=tmp_path,
+    )
+    with banco_limpo.connect() as c:
+        linhas = {
+            (x.versao, x.modelo): x
+            for x in c.execute(
+                text("""SELECT d.versao, rv.modelo, rv.situacao, rv.vigencia_inicio
+                FROM regra_vigencia rv JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+                JOIN documento_fonte d ON d.id = r.nt_id
+                WHERE r.codigo = 'W16-40' AND rv.crt = 3""")
+            )
+        }
+    assert {linhas[(v, 65)].vigencia_inicio for v in ("1.00", "1.10", "1.11")} == {
+        date(2026, 6, 15)
+    }
+    assert linhas[("1.11", 55)].situacao == "nao_aplicavel"  # a v1.11 riscou o "55/"
+
+
+@pytest.mark.integracao
+def test_precedencia_empate_fica_incerta(banco_limpo: Engine, tmp_path: Path) -> None:
+    from chatrt_ingest.nt.precedencia import aplicar
+
+    pub = date(2026, 10, 30)
+    ingerir_nt(
+        banco_limpo, FONTE, [_versao("nt2025002_v153_versao.pdf", "1.53", pub)], dir_cache=tmp_path
+    )
+    ingerir_nt(
+        banco_limpo,
+        FonteNT("2026.998", "nfe", frozenset({3})),
+        [_versao("nt2025002_v153_versao.pdf", "1.00", pub)],
+        dir_cache=tmp_path,
+    )
+    r = aplicar(banco_limpo)
+    assert r.vencedoras["UB14-10"].startswith("incerta (empate")
+    with banco_limpo.connect() as c:
+        sit = (
+            c.execute(
+                text("""SELECT DISTINCT rv.situacao FROM regra_vigencia rv
+            JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            WHERE r.codigo = 'UB14-10' AND rv.crt = 3""")
+            )
+            .scalars()
+            .all()
+        )
+    assert sit == ["incerta"]

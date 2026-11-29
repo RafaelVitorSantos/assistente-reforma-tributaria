@@ -2,7 +2,8 @@
 
 - Prevalece o documento publicado mais recentemente que TRATA a regra: a data que conta é a da
   versão em que cada NT criou ou alterou a regra pela última vez (repetir a regra sem mudança numa
-  versão nova não é "tratar"). Desempate: publicação da versão ativa, depois o número da NT.
+  versão nova não é "tratar"). EMPATE (mesma data): não se desempata; as linhas das NTs
+  empatadas ficam `incerta`, com as datas previstas na nota (especialista, 29/11/2026).
 - A partir da vigência da regra que prevalece (por CRT x modelo), a anterior fica encerrada nessa
   data, com histórico na nota. Se a anterior começaria na mesma data ou depois, ela vira
   `sem_efeitos`. Se a que prevalece não tem data (implementação futura / incerta), a anterior
@@ -147,7 +148,11 @@ def aplicar(engine: Engine) -> ResumoPrecedencia:
             if len({d["identificador"] for d in docs}) < 2:
                 continue
             codigo = chave.split("|", 1)[1]
-            docs = sorted(docs, key=lambda d: (d["trata"], d["pub"], d["identificador"]))
+            docs = sorted(docs, key=lambda d: (d["trata"], d["identificador"]))
+            empatados = [d for d in docs if d["trata"] == docs[-1]["trata"]]
+            if len(empatados) > 1:
+                _empate(conn, codigo, empatados, resumo)
+                continue
             venc = docs[-1]
             rot_v = _rotulo(venc["identificador"], venc["versao"])
             resumo.vencedoras[codigo] = rot_v
@@ -209,6 +214,79 @@ def aplicar(engine: Engine) -> ResumoPrecedencia:
                 resumo.sem_mudanca.append(codigo)
         _remocoes_cruzadas(conn, resumo)
     return resumo
+
+
+def _empate(
+    conn: Connection, codigo: str, empatados: list[dict[str, Any]], resumo: ResumoPrecedencia
+) -> None:
+    rotulos = [_rotulo(d["identificador"], d["versao"]) for d in empatados]
+    resumo.vencedoras[codigo] = f"incerta (empate em {empatados[0]['trata']}: {', '.join(rotulos)})"
+    for d in empatados:
+        for (crt, modelo), v in sorted(_vigencias(conn, d["id"]).items()):
+            if MARCA in (v["nota"] or "") or v["situacao"] not in ("definida",):
+                if v["situacao"] != "definida":
+                    _anotar(conn, d["id"], crt, modelo, f"empate entre {', '.join(rotulos)}")
+                continue
+            nota = (
+                f"{MARCA} empate: {', '.join(rotulos)} trataram a regra na mesma data "
+                f"({d['trata']}); não se desempata; produção prevista nesta NT "
+                f"{v['vigencia_inicio']}"
+            )
+            conn.execute(
+                text("""UPDATE regra_vigencia SET situacao = 'incerta', vigencia_inicio = NULL,
+                    vigencia_fim = NULL, precisao = NULL,
+                    nota = concat_ws(' | ', nota, CAST(:n AS text))
+                    WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""),
+                {"n": nota, "r": d["id"], "c": crt, "m": modelo},
+            )
+            resumo.mudancas.append(
+                Mudanca(
+                    codigo,
+                    _rotulo(d["identificador"], d["versao"]),
+                    "empate",
+                    crt,
+                    modelo,
+                    _desc(v),
+                    "incerta",
+                    nota,
+                )
+            )
+
+
+ALERTA = "[alerta-adiamento]"
+TEXTO_ALERTA = (
+    "há notícia oficial do CGIBS (06/08/2026) sobre adiamento de validações sem ato que liste as "
+    "regras; confirme na SEFAZ"
+)
+
+
+def marcar_alerta_adiamento(engine: Engine, data: date = date(2026, 8, 3)) -> int:
+    """Linhas `definida` com produção em 03/08/2026 nas versões ativas: alerta na nota e em
+    `regra_validacao.metadados.alertas` (ADR 0012, item 2). Os ATCs 1 a 10/2026 não listam regras
+    adiadas. Idempotente."""
+    with engine.begin() as conn:
+        conn.execute(
+            text("""UPDATE regra_vigencia rv SET nota = concat_ws(' | ', rv.nota, CAST(:t AS text))
+            FROM regra_validacao r JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE rv.regra_validacao_id = r.id AND d.status = 'ativo' AND d.tipo = 'nt'
+              AND rv.situacao = 'definida' AND rv.vigencia_inicio = :d
+              AND coalesce(rv.nota, '') NOT LIKE '%' || :a || '%'"""),
+            {"t": f"{ALERTA} ⚠️ {TEXTO_ALERTA}", "d": data, "a": ALERTA},
+        )
+        conn.execute(
+            text("""UPDATE regra_validacao r SET metadados = r.metadados ||
+                jsonb_build_object('alertas', jsonb_build_array(CAST(:t AS text)))
+            FROM documento_fonte d
+            WHERE d.id = r.nt_id AND d.status = 'ativo' AND d.tipo = 'nt'
+              AND EXISTS (SELECT 1 FROM regra_vigencia rv WHERE rv.regra_validacao_id = r.id
+                          AND rv.nota LIKE '%' || :a || '%')"""),
+            {"t": f"⚠️ {TEXTO_ALERTA}", "a": ALERTA},
+        )
+        total = conn.execute(
+            text("""SELECT count(*) FROM regra_vigencia WHERE nota LIKE '%' || :a || '%'"""),
+            {"a": ALERTA},
+        ).scalar_one()
+    return int(total)
 
 
 def _remocoes_cruzadas(conn: Connection, resumo: ResumoPrecedencia) -> None:

@@ -12,7 +12,8 @@ regra, a partir da vigência dele. O anterior fica encerrado nessa data, com his
 - **"Trata a regra"** = a versão em que a NT **criou ou alterou** a regra pela última vez. Repetir a
   regra sem mudança numa versão nova não conta. Motivo: pela publicação da versão ativa, quatro dos
   sete códigos empatam (NT 2025.002 v1.53, 2026.007 v1.11 e 2026.008 v1.01 saíram em 30/10/2026).
-  Desempate restante: publicação da versão ativa, depois o número da NT.
+  **Empate** (mesma data; confirmado em 29/11/2026): não se desempata. As linhas `definida` das NTs
+  empatadas ficam `incerta`, com a data prevista de cada uma na nota. Hoje não há empate.
 - **Por CRT × modelo.** Quando a linha que prevalece é `definida`, a linha anterior termina no início
   dela (`vigencia_fim`). Se a anterior começaria na mesma data ou depois, vira `sem_efeitos`. Quando
   a que prevalece não tem data (`implementacao_futura`, `incerta`), a anterior **continua valendo** e
@@ -48,6 +49,14 @@ normativo que diga quais regras foram adiadas, não há como separá-las.
 Se surgir um ato com essa lista, a precedência técnica passa a ser: (1) ato que suspende ou adia >
 (2) observação da regra > (3) cronograma > (4) histórico de versões ou data derivada.
 
+**Verificação dos ATCs 2 a 9/2026** (29/11/2026, PDFs oficiais do site do CGIBS): todos aprovam
+documentação técnica (NF-e/NFC-e, DeRE, split payment, NFS-e, NFAg, NFGas) ou tratam de trabalhos
+conjuntos (ATC 9). Nenhum suspende ou adia validações. Decisão do especialista: as linhas `definida`
+com produção em 03/08/2026 nas versões ativas recebem o alerta `[alerta-adiamento]` na nota e em
+`regra_validacao.metadados.alertas`, e o chat mostra "⚠️ há notícia oficial do CGIBS sobre adiamento
+de validações sem ato que liste as regras; confirme na SEFAZ" (etapa `marcar_alerta_adiamento`, no
+fim do `ingerir-nt`).
+
 ## 3. Modelos derivados (coluna Modelo vazia ou ausente)
 
 - **Variantes "a"** (UB88a-10, UB93a-10, UB98a-10, UB103a-10): modelo da regra base (UB88-10 etc.,
@@ -68,3 +77,27 @@ Se surgir um ato com essa lista, a precedência técnica passa a ser: (1) ato qu
 - `documento_fonte.metadados.obrigatoriedade_legal = "simples"`: a resposta sobre essas regras mostra
   também a camada legal do Simples (`obrigatoriedade_emissao`, CRT 1, 2, 4: NF-e/NFC-e a partir de
   01/03/2027, Ato Conjunto RFB/CGIBS 4/2026, art. 1º, § 1º, II, redação do AC 7/2026). Eval rt-010.
+
+## 5. A data de uma linha do cronograma vale para a alteração que ela introduz
+
+Decisão do especialista (29/11/2026). Implementação (`vigencia_nt.calcular`, `historia_modelos`):
+para cada modelo, só contam as linhas do cronograma a partir da versão em que o modelo entrou na
+regra (início da última sequência contínua), e a linha de uma versão que **estendeu** a regra a outro
+modelo vale só para o modelo acrescentado. "Estende e desfaz" (modelo acrescentado e depois
+retirado): a janela da extensão termina na publicação da versão que o retirou; se ela começaria
+nessa data ou depois, ou nunca teve data, vira `sem_efeitos`.
+
+Busca nas 31 versões das 7 NTs (história de modelos de cada regra):
+- **"Estende e desfaz": nenhum caso.**
+- **Extensão:** só a C18-10 (NT 2026.002, 55 → 55/65 na v1.10).
+- **Modelo retirado sem extensão anterior** (14 regras, **pendente do especialista**): B25-100,
+  B25-80, UB63-10, UB76-10, UB77-10, UB78-10, UB82-10, VC02-05, VC02-10, VC02-20, VC02-30 (NT
+  2025.002, 65 retirado) e W16-40/50/60 (NT 2026.002, 55 retirado na v1.11).
+
+**W16-40.** Correção de uma premissa minha: a regra já era 55/65 na v1.00 (a extensão à NF-e não foi
+feita na v1.10). O modelo 65 recebe 15/06/2026 (linha da v1.00, "Alteração da regra W16-40 que
+permite que cada UF defina o valor limite para emissão de NFC-e (mod. 65)…"), como decidido
+(`DATAS_POR_MODELO_CONFIRMADAS`). O modelo 55 aguarda decisão: na v1.00 a regra é citada também pela
+linha "Atualização de domínio… e de regras de validação" (03/08/2026) e, na v1.10, pela linha
+"Criação da regra BA02-35 e VC02-40…" (05/10/2026); a v1.11 (publicada em 01/10/2026) riscou o "55/".
+

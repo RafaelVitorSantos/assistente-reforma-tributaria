@@ -32,6 +32,7 @@ from chatrt_ingest.nt.vigencia_nt import (
     NOTA_DERIVADA,
     NOTA_DERIVADA_GENERICA,
     VigenciaRegra,
+    _extensoes,
     calcular,
     campo_da_regra,
 )
@@ -93,6 +94,7 @@ class NTProcessada:
 @dataclass
 class ResumoNT:
     versoes_novas: list[str] = field(default_factory=list)
+    extensoes_desfeitas: list[str] = field(default_factory=list)
     versoes_existentes: list[str] = field(default_factory=list)
     diferencas: dict[str, dict[str, int]] = field(default_factory=dict)
     avisos: list[str] = field(default_factory=list)
@@ -398,6 +400,110 @@ def _gravar_versao(
     return doc_id
 
 
+# Data de produção por regra x modelo decidida pelo especialista (a data de uma linha do
+# cronograma vale para a alteração que ela introduz). W16-40, modelo 65: a linha da v1.00 "Alteração
+# da regra W16-40 que permite que cada UF defina o valor limite para emissão de NFC-e (mod. 65)…".
+DATAS_POR_MODELO_CONFIRMADAS: dict[str, dict[tuple[str, int], tuple[str, str]]] = {
+    "2026.002": {
+        ("W16-40", 65): (
+            "2026-06-15",
+            "cronograma v1.00, linha 'Alteração da regra W16-40 que permite que cada UF defina o "
+            "valor limite para emissão de NFC-e (mod. 65)' (especialista, 29/11/2026)",
+        ),
+    },
+}
+
+
+def _historia_modelos(proc: list[NTProcessada]) -> dict[str, list[tuple[str, tuple[int, ...]]]]:
+    hist: dict[str, list[tuple[str, tuple[int, ...]]]] = {}
+    for p in proc:
+        for r in p.regras:
+            if r.modelos and "~" not in r.codigo:
+                hist.setdefault(r.codigo, []).append((p.versao.versao, r.modelos))
+    return hist
+
+
+def _desfazer_extensoes(
+    conn: Connection,
+    proc: list[NTProcessada],
+    ids: dict[str, int],
+    resumo: ResumoNT,
+) -> None:
+    """ "Estende e desfaz": modelo acrescentado à regra numa versão e retirado numa versão posterior
+    (a regra continua existindo). A janela da extensão termina na PUBLICAÇÃO da versão que retirou o
+    modelo; linha que começaria nessa data ou depois, ou que nunca teve data, vira sem_efeitos
+    (especialista, 29/11/2026). Vale para todas as versões da sequência em que o modelo existiu."""
+    hist = _historia_modelos(proc)
+    pub = {p.versao.versao: p.versao.publicacao for p in proc}
+    for codigo, h in hist.items():
+        for (v_ant, m_ant), (v_nov, m_nov) in itertools.pairwise(h):
+            retirados = set(m_ant) - set(m_nov)
+            if not retirados or not set(m_nov):
+                continue
+            # só "estende e desfaz": o modelo retirado tem de ter entrado por extensão numa versão
+            # anterior (modelo retirado sem extensão anterior fica para decisão do especialista)
+            _intro, ext = _extensoes([x for x in h if chave_versao(x[0]) <= chave_versao(v_ant)])
+            retirados = {m for m in retirados if any(m in e for e in ext.values())}
+            if not retirados:
+                continue
+            fim = pub.get(v_nov)
+            if fim is None:
+                continue
+            for m in retirados:
+                # versões da sequência contínua em que m existiu, até v_ant
+                seq: list[str] = []
+                for v, mods in h:
+                    if chave_versao(v) > chave_versao(v_ant):
+                        break
+                    seq = [*seq, v] if m in mods else []
+                nota = (
+                    f"extensão ao modelo {m} desfeita na v{v_nov} (publicada em {fim}): janela da "
+                    "extensão encerrada"
+                )
+                for v in seq:
+                    linhas = conn.execute(
+                        text("""SELECT r.id, rv.crt, rv.situacao, rv.vigencia_inicio,
+                        rv.vigencia_fim
+                        FROM regra_vigencia rv JOIN regra_validacao r
+                          ON r.id = rv.regra_validacao_id
+                        WHERE r.nt_id = :d AND r.codigo = :c AND rv.modelo = :m"""),
+                        {"d": ids[v], "c": codigo, "m": m},
+                    ).all()
+                    for x in linhas:
+                        if x.situacao == "definida" and x.vigencia_inicio < fim:
+                            if x.vigencia_fim is None or x.vigencia_fim > fim:
+                                conn.execute(
+                                    text("""UPDATE regra_vigencia SET vigencia_fim = :f,
+                                    nota = concat_ws(' | ', nota, CAST(:n AS text))
+                                    WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""),
+                                    {"f": fim, "n": nota, "r": x.id, "c": x.crt, "m": m},
+                                )
+                                resumo.extensoes_desfeitas.append(
+                                    f"{codigo} v{v} CRT {x.crt} mod {m}: encerrada em {fim}"
+                                )
+                        elif x.situacao in ("definida", "implementacao_futura", "incerta"):
+                            prevista = (
+                                f"; produção prevista {x.vigencia_inicio}"
+                                if x.vigencia_inicio
+                                else f"; era {x.situacao}"
+                            )
+                            conn.execute(
+                                text("""UPDATE regra_vigencia SET situacao = 'sem_efeitos',
+                                vigencia_inicio = NULL, vigencia_fim = NULL, precisao = NULL,
+                                nota = concat_ws(' | ', nota, CAST(:n AS text))
+                                WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""),
+                                {
+                                    "n": nota + prevista + ": não produziu efeitos",
+                                    "r": x.id,
+                                    "c": x.crt,
+                                    "m": m,
+                                },
+                            )
+                            resumo.extensoes_desfeitas.append(
+                                f"{codigo} v{v} CRT {x.crt} mod {m}: sem_efeitos"
+                            )
+
+
 def vincular_secao_mei(engine: Engine) -> int:
     """Linhas CRT 4 `nao_aplicavel` do grupo IBSCBS apontam para o trecho citável da NT 2026.005,
     seção 2.3 ("o MEI (CRT = 4) não deve informar o grupo IBSCBS"), versão ativa (ADR 0006)."""
@@ -480,6 +586,8 @@ def ingerir_nt(
                     nota_derivada=(
                         NOTA_DERIVADA if fonte.numero == "2025.002" else NOTA_DERIVADA_GENERICA
                     ),
+                    historia_modelos=_historia_modelos(proc[: i + 1]),
+                    datas_confirmadas=DATAS_POR_MODELO_CONFIRMADAS.get(fonte.numero, {}),
                 )
                 ids[p.versao.versao] = _gravar_versao(
                     conn, fonte, p, proxima, vig, ativa=(i == len(proc) - 1)
@@ -514,6 +622,7 @@ def ingerir_nt(
                 removidas = [c for c, t in difs.items() if t == "removida"]
                 if removidas and nov.producao:
                     _encerrar(conn, id_ant, removidas, nov.producao, nov.versao.versao, resumo)
+            _desfazer_extensoes(conn, proc, ids, resumo)
         with engine.begin() as conn:
             conn.execute(
                 text("""UPDATE ingestao_log SET status = 'sucesso', finalizado_em = now(),
