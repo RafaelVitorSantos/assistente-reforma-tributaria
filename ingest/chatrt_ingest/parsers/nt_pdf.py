@@ -85,9 +85,9 @@ def _riscos(pagina: Any) -> list[dict[str, Any]]:
 def _riscado(ch: dict[str, Any], riscos: list[dict[str, Any]]) -> bool:
     meio = (ch["top"] + ch["bottom"]) / 2
     altura = ch["bottom"] - ch["top"]
+    centro = (ch["x0"] + ch["x1"]) / 2  # pelo CENTRO: o risco de "55/" não pega o "6" vizinho
     return any(
-        r["x0"] <= ch["x1"]
-        and r["x1"] >= ch["x0"]
+        r["x0"] - 0.5 <= centro <= r["x1"] + 0.5
         and abs((r["top"] + r["bottom"]) / 2 - meio) <= 0.35 * altura
         for r in riscos
     )
@@ -222,12 +222,33 @@ class LinhaCronograma:
     producao: list[DataNT]
     producao_riscada: list[str]  # datas de produção removidas (vermelho riscado) nesta versão
     pagina: int
+    excecoes: list[str] = field(default_factory=list)  # "(exceto RV NB01-30)"
 
 
 _RX_DATA = re.compile(
     r"(?P<dia>\d{2})/(?P<mes>\d{2})/(?P<ano>\d{4})|(?P<mes2>\d{2})/(?P<ano2>\d{4})"
 )
 _RX_VERSAO = re.compile(r"^\d\.\d{2}[a-z]?\**$")
+_RX_NUMERO_NT = re.compile(r"Nota\s+T[ée]cnica\s+(\d{4}\.\d{3})", re.I)
+_RX_VERSAO_CAPA = re.compile(r"Vers[ãa]o\s+(\d+\.\d+[a-z]?)\b", re.I)
+# "(exceto RV NB01-30)": regras fora do alcance da linha do cronograma
+_RX_EXCETO = re.compile(
+    r"\(?\s*exceto\s+(?:as\s+)?(?:RVs?|regras?(?:\s+de\s+valida[çc][ãa]o)?)?\s*([^)]*)\)?", re.I
+)
+
+
+def titulo_nt(texto: str) -> tuple[str | None, str | None]:
+    """Número e versão da capa. Aceita tudo numa linha ("Nota Técnica 2025.002 - Versão 1.53") ou
+    em linhas separadas ("Nota Técnica 2026.007" / "Emissão por…" /
+    "Versão 1.11 – Outubro 2026")."""
+    if m := _RX_TITULO.search(_limpa(texto)):
+        return m.group(1), m.group(2)
+    num, ver = _RX_NUMERO_NT.search(texto), _RX_VERSAO_CAPA.search(texto)
+    if num and ver:
+        return num.group(1), ver.group(1)
+    return None, None
+
+
 _RX_COD_REGRA = re.compile(r"\b[0-9A-Z]{1,4}\d{0,3}[a-z]?-\d{2,3}\b")
 
 
@@ -269,6 +290,21 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
             fim_tab = next((w for w in palavras if w["text"] == "Detalhamento"), None)
             if col is None:
                 teste = next((w for w in palavras if w["text"] == "Teste"), None)
+                if teste is None:  # NTs 2026.006/.008: "Implantação" sobre "Homologação"/"Produção"
+                    teste = next(
+                        (
+                            w
+                            for w in palavras
+                            if w["text"] == "Homologação"
+                            and any(
+                                v["text"] == "Implantação"
+                                and 0 < w["top"] - v["top"] < 18
+                                and abs(v["x0"] - w["x0"]) < 15
+                                for v in palavras
+                            )
+                        ),
+                        None,
+                    )
                 prod = next(
                     (
                         w
@@ -328,6 +364,14 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
                 descricao_regras = re.sub(
                     r"([0-9A-Z]{2,}\d+[a-z]?-)\s+(\d{2,3})\b", r"\1\2", descricao
                 )
+                excecoes = sorted(
+                    {
+                        c
+                        for m in _RX_EXCETO.finditer(descricao_regras)
+                        for c in _RX_COD_REGRA.findall(m.group(1))
+                    }
+                )
+                descricao_regras = _RX_EXCETO.sub(" ", descricao_regras)
                 teste_t = [
                     w["text"]
                     for w in sorted(ws, key=lambda w: w["x0"])
@@ -355,6 +399,7 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
                         _datas(prod_t),
                         riscadas,
                         n,
+                        excecoes,
                     )
                 )
             if fim_tab is not None:
@@ -363,7 +408,7 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
 
 
 # Muda quando a extração muda: entra na chave do cache de parsing (pipeline_nt).
-PARSER_VERSAO = "2026-11-28.3"
+PARSER_VERSAO = "2026-11-28.5"
 
 
 def extrair_regras(conteudo: bytes) -> NTParseada:
@@ -380,13 +425,12 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
     largura_mapa = 0
     col_regra: tuple[float, float] | None = None  # faixa x da coluna "Regra de Validação"
     limites: list[tuple[int | None, float]] | None = None  # (coluna de saída, x inicial do rótulo)
+    recortadas: set[str] = set()  # regras cuja célula partida foi lida por recorte
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         for n, pagina in enumerate(pdf.pages, start=1):
             limpa = pagina_sem_riscado(pagina)
             if numero is None and n <= 3:
-                m = _RX_TITULO.search(_limpa(limpa.extract_text() or ""))
-                if m:
-                    numero, versao = m.group(1), m.group(2)
+                numero, versao = titulo_nt(limpa.extract_text() or "")
             eventos: list[tuple[float, str, Any]] = []  # (topo, tipo, dados)
             for t in limpa.find_tables():
                 bruta = t.extract()
@@ -432,6 +476,29 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                         if limites
                         else _aplicar_mapa(tabela[i], mapa)
                     )
+                    if limites and col_regra and len(linha_m) == 6 and linha_m[0]:
+                        # célula da regra partida em subcélulas pelo detector (NT 2026.002 v1.11,
+                        # W16-50: só "Se", célula de 13 pt numa coluna de 316): recorta a faixa da
+                        # coluna na linha. Só nesse caso: em células inteiras o recorte duplicaria
+                        # notas e invadiria a linha seguinte.
+                        largura_col = col_regra[1] - col_regra[0]
+                        cel_regra = [
+                            c
+                            for c in t.rows[i].cells
+                            if c and col_regra[0] - 6 <= c[0] < col_regra[1] - 6
+                        ]
+                        if cel_regra and max(c[2] - c[0] for c in cel_regra) < 0.5 * largura_col:
+                            _x0, topo_l, _x1, base_l = t.rows[i].bbox
+                            faixa = (
+                                col_regra[0],
+                                topo_l + 1,
+                                min(col_regra[1], limpa.width),
+                                base_l - 1,
+                            )
+                            recorte = _limpa(limpa.crop(faixa).extract_text() or "")
+                            if len(recorte) > len(linha_m[2]):
+                                linha_m[2] = recorte
+                                recortadas.add(linha_m[0])
                     eventos.append((t.rows[i].bbox[1], "linha", linha_m))
             for _topo, tipo, dados in sorted(eventos, key=lambda e: e[0]):
                 if tipo == "outra":
@@ -471,6 +538,8 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                         )
                         regras.append(atual)
                     elif atual is not None and not c[0]:
+                        if atual.codigo.split("~")[0] in recortadas and c[2] in atual.texto:
+                            continue  # o recorte da célula partida já trouxe esta linha
                         atual.texto = _junta(atual.texto, c[2])
                         atual.aplicacao = atual.aplicacao or c[3]
                         atual.msg = atual.msg or c[4]
@@ -576,3 +645,46 @@ def _xpath(c: CampoNT, por_id: dict[str, CampoNT]) -> str | None:
         else:
             return None
     return None
+
+
+# ---------------------------------------------------------------------------------------------
+# seções (NTs sem regras de validação, ex.: NT 2026.010, DANFE)
+
+_RX_SECAO = re.compile(r"^(\d+(?:\.\d+)*)\.?\s+(\S.*)$")
+_RX_CABECALHO_PAGINA = re.compile(
+    r"^(Projeto|Nota Fiscal Eletr[ôo]nica|Projeto Nota Fiscal|Eletr[ôo]nica|NT \d{4}\.\d{3}\b.*|"
+    r"P[áa]gina \d+ ?/ ?\d+)$"
+)
+
+
+@dataclass
+class SecaoNT:
+    numero: str  # "4.2"
+    titulo: str
+    texto: str
+    pagina_inicio: int
+    pagina_fim: int
+
+
+def extrair_secoes(conteudo: bytes) -> list[SecaoNT]:
+    """Texto da NT dividido pelos títulos numerados ("1 Resumo", "4.2. Campos incluídos…"). Título =
+    linha em negrito, corpo >= 12, com numeração no início (itens de lista "1. CBS…" são texto
+    normal).
+    O sumário (linhas com pontilhado) e cabeçalhos/rodapés de página ficam de fora."""
+    secoes: list[SecaoNT] = []
+    atual: SecaoNT | None = None
+    with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+        for n, pagina in enumerate(pdf.pages, start=1):
+            for linha in pagina_sem_riscado(pagina).extract_text_lines():
+                txt = _limpa(linha["text"])
+                if not txt or _RX_CABECALHO_PAGINA.match(txt) or "....." in txt:
+                    continue
+                c0 = linha["chars"][0]
+                m = _RX_SECAO.match(txt)
+                if m and "Bold" in c0["fontname"] and c0["size"] >= 12:
+                    atual = SecaoNT(m.group(1), m.group(2).strip(), "", n, n)
+                    secoes.append(atual)
+                elif atual is not None:
+                    atual.texto = _junta(atual.texto, txt)
+                    atual.pagina_fim = n
+    return secoes

@@ -12,7 +12,9 @@ from chatrt_ingest.parsers.nt_pdf import (
     extrair_cronograma,
     extrair_leiaute,
     extrair_regras,
+    extrair_secoes,
     pagina_sem_riscado,
+    titulo_nt,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -157,3 +159,50 @@ def test_tabela_de_regras_de_evento_sem_coluna_modelo() -> None:
     assert r["2P21-10"].modelos == ()  # sem coluna Modelo: vigência "incerta" por modelo
     assert r["2P21-10"].texto.startswith("Se tpAutor=2-Empresa Destinatário")
     assert (r["2P21-10"].aplicacao, r["2P21-10"].msg) == ("Obrig.", "575")
+
+
+# ---- NTs 2026.006/.007/.008/.010 ----
+
+
+def test_titulo_em_linhas_separadas() -> None:
+    capa = (FIXTURES / "nt2026007_v111_capa.pdf").read_bytes()
+    assert extrair_regras(capa).numero == "2026.007"
+    assert titulo_nt(
+        "Nota Técnica 2026.010\nDANFE Reforma Tributária\nVersão 1.00 – Outubro 2026"
+    ) == (
+        "2026.010",
+        "1.00",
+    )
+    assert titulo_nt("Nota Técnica 2025.002 - Versão 1.53") == ("2025.002", "1.53")
+
+
+def test_historico_com_homologacao_e_excecao() -> None:
+    cron = extrair_cronograma((FIXTURES / "nt2026008_v101_historico.pdf").read_bytes())
+    geral = next(c for c in cron if c.versao == "1.01" and c.excecoes)
+    assert geral.regras == [] and geral.excecoes == ["NB01-30"]
+    assert [d.valor for d in geral.producao] == ["16/11/2026"]
+    nb = next(c for c in cron if c.regras == ["NB01-30"])
+    assert [d.valor for d in nb.producao] == ["01/03/2027"]
+    vb = next(c for c in cron if "VB01-10" in c.regras and c.versao == "1.01")
+    assert vb.producao[0].futura
+
+
+def test_secoes_por_titulo_em_negrito() -> None:
+    secoes = extrair_secoes((FIXTURES / "nt2026010_v100_secoes.pdf").read_bytes())
+    assert [s.numero for s in secoes][:4] == ["1", "2", "3", "4"]
+    assert secoes[0].titulo == "Resumo"
+    # item de lista numerado ("1. CBS …") não vira seção
+    visao = next(s for s in secoes if s.numero == "2")
+    assert "1. CBS" in visao.texto
+    assert all("Página" not in s.texto for s in secoes)
+
+
+def test_risco_pelo_centro_e_celula_partida() -> None:
+    # NT 2026.002 v1.11, W16-40/50/60: "55/" riscado (o "6" vizinho fica) -> modelo 65; a célula da
+    # regra sai partida pelo detector (só "Se") e é lida por recorte da coluna
+    nt = extrair_regras((FIXTURES / "nt2026002_v111_w16.pdf").read_bytes())
+    r = {x.codigo: x for x in nt.regras}
+    assert [r[c].modelos for c in ("W16-40", "W16-50", "W16-60")] == [(65,), (65,), (65,)]
+    assert r["W16-50"].texto.startswith("Se NFC-e com valor total superior a R$ 10.000,00")
+    assert "Nome do Destinatário não informado" in r["W16-50"].texto
+    assert r["W16-50"].texto.count("Nome do Destinatário") == 1

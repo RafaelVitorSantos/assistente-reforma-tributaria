@@ -67,3 +67,29 @@
     2025.002: entre 18 e 33 regras de evento por versão (1P/2P), que antes se perdiam, passam a ser
     extraídas. Na v1.40, C22-20 e E18-30 também deixam de se perder. Nenhuma regra mudou de texto, a
     não ser o UB56-10 da v1.35/1.36, cuja tabela interna de municípios sai duas vezes (aceito).
+13. **CRT nas NTs posteriores à 2025.002** (2026.002, .006, .007, .008, .010; especialista,
+    28/11/2026): a data da NT vale para **todos** os CRTs, salvo restrição na própria regra. O CRT 4
+    nas regras do grupo IBSCBS continua `nao_aplicavel` (NT 2026.005, seção 2.3), e a NT 2026.005
+    tem precedência para o Simples. Hoje essa precedência só age pelo MEI: nenhuma regra da 2026.005
+    (W59h-10, W59h-20, W59i-10, W59j-10) repete código das NTs novas.
+14. **Produção pelo histórico de versões** (NTs 2026.006 e 2026.008): o cronograma tem
+    "Implantação" sobre "Homologação/Produção" (e não "Teste/Produção"). Linhas **gerais** (sem regra
+    citada, com data de produção, ex.: "Alteração das datas de implantação") valem para todas as
+    regras, menos as excetuadas ("(exceto RV NB01-30)" vira `LinhaCronograma.excecoes`). Entre linhas
+    gerais e linhas que citam a regra, vale a de versão mais recente; empate: a que cita. A
+    observação da regra continua valendo antes de tudo. `fonte = "histórico de versões vX, linha '…'"`.
+15. **NT sem regras de validação** (NT 2026.010, DANFE): trechos por **seção** (`tipo_trecho =
+    'secao'`, chave `secao:<número>`), com a vigência do texto [publicação vN, vN+1) e sem
+    `regra_vigencia`. Título de seção = linha em negrito, corpo ≥ 12, com numeração no início.
+16. **Correções do parser** (`PARSER_VERSAO` 2026-11-28.5):
+    - título da capa em linhas separadas (2026.007, 2026.010);
+    - risco pelo **centro** do caractere: na 2026.002 v1.11 o "55/" riscado apagava também o "6"
+      vizinho. Efeito na 2025.002: B25-80 e VC02-05 da v1.20 ganham o modelo 55 (antes `incerta`);
+    - célula da regra **partida** pelo detector de tabela (célula < 50% da largura da coluna): o
+      texto é lido por recorte da coluna. Recupera, por exemplo, VB01-10/VB01-20 da v1.30/1.31,
+      N11-10 e VC02-20 da v1.53, que antes saíam truncadas.
+17. **Pendente para a Fase 3 (validador):** o mesmo código de regra aparece em mais de uma NT
+    (B25b-20, VC02-04 e VC02-40 na 2026.002; B25-90 na 2026.007; B25-80, VB01-10 e VB01-20 na
+    2026.008, todos também na 2025.002), e a 2026.008 v1.00 diz "Regras de validação removidas:
+    UB16-10" (regra da 2025.002). A precedência entre NTs para a mesma regra ainda não está definida.
+

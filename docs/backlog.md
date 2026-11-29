@@ -39,3 +39,14 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
   `docs/relatorios/nt-2025.002-nfe-diferencas.md`.
 - Agendamento diário do coletor e tela admin (Fase 4).
 - Reranking opcional na busca híbrida (Fase 2).
+
+## Pendências da ingestão de NTs (28/11/2026)
+
+- **Mesmo código de regra em mais de uma NT** (ADR 0010, item 17): definir a precedência no
+  validador da Fase 3 (B25-80, VB01-10, VB01-20, B25b-20, VC02-04, VC02-40, B25-90) e tratar a
+  remoção cruzada (2026.008 remove a UB16-10 da 2025.002).
+- **Modelo das regras de evento** (1P/2P/P23 da 2025.002, sem coluna Modelo): hoje `incerta`. Ver
+  `docs/relatorios/revisao-modelo-incerto.md`.
+- **Regras da NT 2026.002 não citadas no cronograma**: ficam `incerta` ("sem data na NT"). Muitas
+  são regras antigas reescritas, com data de produção nas observações ("01/10/2025 em produção").
+

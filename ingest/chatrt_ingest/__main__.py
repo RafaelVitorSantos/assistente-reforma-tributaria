@@ -94,10 +94,18 @@ def cmd_ingerir(args: argparse.Namespace) -> None:
             print(f"   aviso: {a}")
 
 
+TODOS_CRTS = frozenset({1, 2, 3, 4})
 FONTES_NT = {
     # a NT 2026.005 (Simples Nacional) entra ANTES: define CRT 1/2 e o MEI sem grupo IBSCBS
     "2026.005": FonteNT("2026.005", "nfe", frozenset({1, 2, 3})),
     "2025.002": FonteNT("2025.002", "nfe", frozenset({3})),
+    # NTs posteriores (especialista, 28/11/2026): a data da NT vale para TODOS os CRTs, salvo
+    # restrição na própria regra; o CRT 4 no grupo IBSCBS continua nao_aplicavel (NT 2026.005)
+    "2026.002": FonteNT("2026.002", "nfe", TODOS_CRTS),
+    "2026.006": FonteNT("2026.006", "nfe", TODOS_CRTS, historico=True),
+    "2026.007": FonteNT("2026.007", "nfe", TODOS_CRTS),
+    "2026.008": FonteNT("2026.008", "nfe", TODOS_CRTS, historico=True),
+    "2026.010": FonteNT("2026.010", "nfe", TODOS_CRTS, secoes=True),
 }
 
 

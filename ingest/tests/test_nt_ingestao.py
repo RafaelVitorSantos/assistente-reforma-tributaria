@@ -317,3 +317,36 @@ def test_regra_removida_antes_de_produzir_efeitos(banco_limpo: Engine, tmp_path:
             WHERE d.versao = '1.00' AND r.codigo = 'UB14-10' AND rv.crt = 3 AND rv.modelo = 55""")
         ).one()
         assert (encerrada.situacao, encerrada.vigencia_fim) == ("definida", date(2026, 1, 1))
+
+
+def test_historico_de_versoes_linha_geral_excecao_e_observacao() -> None:
+    # NT 2026.008: linha geral da v1.01 vale para todas, menos NB01-30 (citada na v1.00);
+    # VB01-10 citada como "implementação futura" na v1.01 vence a linha geral da mesma versão
+    def d(valor: str) -> DataNT:
+        return DataNT(valor, f"{valor[6:]}-{valor[3:5]}-{valor[:2]}", "dia")
+
+    futura = DataNT("Implementação futura", None, None)
+    cron = [
+        LinhaCronograma("1.00", "Criação…", ["I11c-10", "VB01-10"], [], [d("16/11/2026")], [], 3),
+        LinhaCronograma(
+            "1.00", "Regra incluída: NB01-30", ["NB01-30"], [], [d("01/03/2027")], [], 3
+        ),
+        LinhaCronograma(
+            "1.01", "Alteração das datas", [], [], [d("23/11/2026")], [], 3, ["NB01-30"]
+        ),
+        LinhaCronograma("1.01", "Regras alteradas: VB01-10", ["VB01-10"], [], [futura], [], 3),
+    ]
+    regras = [
+        _regra("I11c-10"),
+        _regra("NB01-30"),
+        _regra("VB01-10"),
+        _regra("YC03-10"),
+        _regra("W01a-10", "X. Observação 2: Implantação em produção em 01/03/2027."),
+    ]
+    v = calcular(regras, cron, crts_definidos_pela_nt=frozenset({1, 2, 3, 4}), historico=True)
+    i11 = v["I11c-10"].por_crt_modelo[(1, 55)]
+    assert (i11.inicio, i11.fonte.split(",")[0]) == ("2026-11-23", "histórico de versões v1.01")
+    assert v["NB01-30"].producao_crt3.inicio == "2027-03-01"  # excetuada da linha geral
+    assert v["VB01-10"].producao_crt3.situacao == "implementacao_futura"
+    assert v["YC03-10"].producao_crt3.inicio == "2026-11-23"  # não citada: linha geral
+    assert v["W01a-10"].producao_crt3.inicio == "2027-03-01"  # observação da regra vence

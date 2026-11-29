@@ -32,7 +32,13 @@ NOTA_DERIVADA = (
     "estão riscadas; segue a linha de entrada das regras de validação (decisão do especialista "
     "em 28/11/2026)"
 )
+NOTA_DERIVADA_GENERICA = (
+    "data derivada: a regra não é citada no cronograma; segue a linha de entrada das regras de "
+    "validação da própria NT"
+)
 FONTE_IBSCBS = "nt:2026.005 seção 2.3 (MEI, CRT 4, não informa o grupo IBSCBS)"
+ROTULO_CRONOGRAMA = "cronograma"
+ROTULO_HISTORICO = "histórico de versões"
 _RX_DATA = re.compile(r"(\d{2})/(\d{2})/(\d{4})")
 
 
@@ -129,9 +135,11 @@ def _ultima_data(datas: list[DataNT]) -> DataNT | None:
     return max(com_data, key=lambda d: d.inicio or "") if com_data else None
 
 
-def _vig_de_linha(linha: LinhaCronograma, d: DataNT, prefixo: str = "cronograma") -> Vig:
-    fonte = f"cronograma v{linha.versao}, linha '{linha.descricao[:70]}'"
-    if prefixo != "cronograma":
+def _vig_de_linha(
+    linha: LinhaCronograma, d: DataNT, prefixo: str = "", rotulo: str = ROTULO_CRONOGRAMA
+) -> Vig:
+    fonte = f"{rotulo} v{linha.versao}, linha '{linha.descricao[:70]}'"
+    if prefixo:
         fonte = f"{prefixo}: {fonte}"
     if d.futura:
         return Vig("implementacao_futura", fonte=fonte)
@@ -178,9 +186,19 @@ def calcular(
     crts_definidos_pela_nt: frozenset[int] = frozenset({3}),
     nt_mei_sem_ibscbs: bool = False,
     xpaths: dict[str, str | None] | None = None,
+    historico: bool = False,
+    nota_derivada: str = NOTA_DERIVADA,
 ) -> dict[str, VigenciaRegra]:
     """`crts_definidos_pela_nt`: CRTs cuja data a própria NT dá (NT 2025.002: só o 3; NT 2026.005,
-    específica do Simples: 1, 2 e 3). `nt_mei_sem_ibscbs`: a NT 2026.005 já foi ingerida."""
+    específica do Simples: 1, 2 e 3; NTs posteriores: todos). `nt_mei_sem_ibscbs`: a NT 2026.005 já
+    foi ingerida.
+
+    `historico` (NTs 2026.006 e 2026.008, especialista 28/11/2026): a produção vem do histórico de
+    versões. Linhas GERAIS (sem regra citada, com data de produção, ex.: "Alteração das datas de
+    implantação") valem para todas as regras, menos as excetuadas ("exceto RV NB01-30"). Entre
+    linhas gerais e linhas que citam a regra, vale a de versão mais recente; empate: a que cita a
+    regra. A observação da própria regra continua valendo antes de tudo."""
+    rotulo = ROTULO_HISTORICO if historico else ROTULO_CRONOGRAMA
     citacoes: dict[str, list[LinhaCronograma]] = {}
     for linha in cronograma:
         for cod in linha.regras:
@@ -191,12 +209,22 @@ def calcular(
         codigo = r.codigo.split("~")[0]
         obs = ler_observacoes(r.texto)
         descartadas: list[dict[str, Any]] = []
-        linhas = sorted(citacoes.get(codigo, []), key=lambda x: chave_versao(x.versao))
+        if historico:
+            citam = {id(x) for x in citacoes.get(codigo, [])}
+            ordem = sorted(
+                (chave_versao(x.versao), id(x) in citam, i, x)
+                for i, x in enumerate(cronograma)
+                if id(x) in citam
+                or (not x.regras and codigo not in x.excecoes and _ultima_data(x.producao))
+            )
+            linhas = [x[3] for x in ordem]
+        else:
+            linhas = sorted(citacoes.get(codigo, []), key=lambda x: chave_versao(x.versao))
         candidatas: list[Vig] = []
         for linha in reversed(linhas):  # mais recente primeiro
             d = _ultima_data(linha.producao)
             if d is not None:
-                candidatas.append(_vig_de_linha(linha, d))
+                candidatas.append(_vig_de_linha(linha, d, rotulo=rotulo))
         # (1) observação > (2) linha mais recente > (3) antigas > (4) derivada
         if None in obs.producao or 3 in obs.producao:
             base = obs.producao.get(3) or obs.producao[None]
@@ -209,8 +237,8 @@ def calcular(
                 "definida",
                 d_e.inicio,
                 d_e.precisao,
-                f"derivada: cronograma v{linha_e.versao}, linha '{linha_e.descricao[:70]}'",
-                NOTA_DERIVADA,
+                f"derivada: {rotulo} v{linha_e.versao}, linha '{linha_e.descricao[:70]}'",
+                nota_derivada,
             )
         else:
             base = Vig("incerta", fonte="sem data na NT", nota="nem observação nem cronograma")

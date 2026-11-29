@@ -27,16 +27,24 @@ from app.logging_config import mascarar
 from sqlalchemy import Connection, Engine, text
 
 from chatrt_ingest.fontes.portal_nfe import chave_versao
-from chatrt_ingest.nt.vigencia_nt import VigenciaRegra, calcular, campo_da_regra
+from chatrt_ingest.nt.vigencia_nt import (
+    NOTA_DERIVADA,
+    NOTA_DERIVADA_GENERICA,
+    VigenciaRegra,
+    calcular,
+    campo_da_regra,
+)
 from chatrt_ingest.parsers.nt_pdf import (
     PARSER_VERSAO,
     CampoNT,
     DataNT,
     LinhaCronograma,
     RegraNT,
+    SecaoNT,
     extrair_cronograma,
     extrair_leiaute,
     extrair_regras,
+    extrair_secoes,
 )
 
 log = logging.getLogger(__name__)
@@ -49,6 +57,10 @@ class FonteNT:
     numero: str  # "2025.002"
     escopo: str  # "nfe" (modelos 55/65)
     crts_definidos: frozenset[int] = frozenset({3})  # NT 2026.005 (Simples): {1, 2, 3}
+    # produção pelo histórico de versões, com linhas gerais (NTs 2026.006 e 2026.008)
+    historico: bool = False
+    # NT sem regras de validação (NT 2026.010, DANFE): trechos por seção, sem regra_vigencia
+    secoes: bool = False
 
     @property
     def identificador(self) -> str:
@@ -70,6 +82,7 @@ class NTProcessada:
     cronograma: list[LinhaCronograma]
     hash: str
     leiaute: list[CampoNT] = field(default_factory=list)
+    secoes: list[SecaoNT] = field(default_factory=list)
     producao: date | None = None
     producao_fonte: str = ""
 
@@ -313,6 +326,28 @@ def _gravar_versao(
                 for (crt, mod), x in vig.por_crt_modelo.items()
             ],
         )
+    for i, sec in enumerate(p.secoes):
+        conn.execute(
+            text("""
+            INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico, tipo_trecho,
+                ordem, contexto, texto, vigencia_inicio, vigencia_fim, metadados)
+            VALUES (:d, :c, :cam, 'secao', :o, :ctx, :t, :vi, :vf, CAST(:m AS jsonb))
+            """),
+            {
+                "d": doc_id,
+                "c": f"secao:{sec.numero}",
+                "cam": f"{fonte.identificador} > {sec.numero} {sec.titulo}",
+                "o": i,
+                "ctx": f"{fonte.identificador} v{v.versao} — {sec.numero} {sec.titulo}",
+                "t": f"{sec.numero} {sec.titulo}\n{sec.texto}".strip(),
+                "vi": inicio_trecho,
+                "vf": fim_trecho if fim_trecho and fim_trecho > inicio_trecho else None,
+                "m": json.dumps(
+                    {"paginas": [sec.pagina_inicio, sec.pagina_fim], "versao": v.versao},
+                    ensure_ascii=False,
+                ),
+            },
+        )
     return doc_id
 
 
@@ -343,6 +378,8 @@ def ingerir_nt(
         for v in sorted(versoes, key=lambda x: chave_versao(x.versao)):
             regras, cron, leiaute = processar_pdf(v.conteudo, dir_cache)
             p = NTProcessada(v, regras, cron, hashlib.sha256(v.conteudo).hexdigest(), leiaute)
+            if fonte.secoes:
+                p.secoes = extrair_secoes(v.conteudo)
             p.producao, p.producao_fonte = data_producao_da_versao(p)
             proc.append(p)
         with engine.begin() as conn:
@@ -373,6 +410,10 @@ def ingerir_nt(
                     crts_definidos_pela_nt=fonte.crts_definidos,
                     nt_mei_sem_ibscbs=mei_sem_ibscbs,
                     xpaths={c.id: c.xpath for c in p.leiaute},
+                    historico=fonte.historico,
+                    nota_derivada=(
+                        NOTA_DERIVADA if fonte.numero == "2025.002" else NOTA_DERIVADA_GENERICA
+                    ),
                 )
                 ids[p.versao.versao] = _gravar_versao(
                     conn, fonte, p, proxima, vig, ativa=(i == len(proc) - 1)
