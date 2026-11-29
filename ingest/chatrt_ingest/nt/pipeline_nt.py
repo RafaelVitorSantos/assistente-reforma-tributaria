@@ -368,6 +368,34 @@ def _gravar_versao(
                 for (crt, mod), x in vig.por_crt_modelo.items()
             ],
         )
+    if p.cronograma:
+        # cronograma citável: a data de produção de uma alteração precisa de fonte (ex.: NT
+        # 2026.010, sem regras: "a partir de quando?"); a regra_vigencia guarda a data por regra
+        linhas_c = [
+            f"v{c.versao}: {c.descricao or '(sem descrição)'}"
+            + (f" — regras: {', '.join(c.regras)}" if c.regras else "")
+            + (f" — teste: {', '.join(d.valor for d in c.teste)}" if c.teste else "")
+            + (f" — produção: {', '.join(d.valor for d in c.producao)}" if c.producao else "")
+            for c in p.cronograma
+            if c.descricao or c.producao
+        ]
+        conn.execute(
+            text("""
+            INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico, tipo_trecho,
+                ordem, contexto, texto, vigencia_inicio, vigencia_fim, metadados)
+            VALUES (:d, 'cronograma', :cam, 'secao', -1, :ctx, :t, :vi, :vf, CAST(:m AS jsonb))
+            """),
+            {
+                "d": doc_id,
+                "cam": f"{fonte.identificador} > histórico de alterações / cronograma",
+                "ctx": f"{fonte.identificador} v{v.versao} — cronograma de implantação",
+                "t": f"Histórico de alterações / cronograma da {fonte.identificador} v{v.versao}\n"
+                + "\n".join(linhas_c),
+                "vi": inicio_trecho,
+                "vf": fim_trecho if fim_trecho and fim_trecho > inicio_trecho else None,
+                "m": json.dumps({"versao": v.versao, "linhas": len(linhas_c)}, ensure_ascii=False),
+            },
+        )
     chaves_secao: set[str] = set()
     for i, sec in enumerate(p.secoes):
         chave_s = f"secao:{sec.numero}"

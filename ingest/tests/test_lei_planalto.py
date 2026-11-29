@@ -231,3 +231,24 @@ def test_multivigente_bate_com_compilado() -> None:
     ]
     assert len(proprios) > 4000
     assert [k for k in proprios if k not in cp or cp[k].texto != mv[k].texto] == []
+
+
+def test_tabela_de_uma_coluna_categoria_e_codigos() -> None:
+    # LC 214, Anexo XVII: a categoria e os NCMs vêm em linhas alternadas de uma tabela de 1 coluna
+    from chatrt_ingest.parsers.lei_planalto import pares_titulo_codigos
+
+    linhas = [
+        ("Veículos", False),
+        ("87.03; 8704.21", False),
+        ("Bebidas açucaradas", False),
+        ("2202.10.00", False),
+        ("Concursos de prognósticos", False),
+    ]
+    assert pares_titulo_codigos(linhas) == [
+        ("Veículos: 87.03; 8704.21", False),
+        ("Bebidas açucaradas: 2202.10.00", False),
+        ("Concursos de prognósticos", False),
+    ]
+    # tabela comum (com colunas ou cabeçalho numérico) fica como antes
+    assert pares_titulo_codigos([("Item | NCM", False), ("1 | 1006.20", False)]) is None
+    assert pares_titulo_codigos([("Descrição", False), ("Arroz", False)]) is None
