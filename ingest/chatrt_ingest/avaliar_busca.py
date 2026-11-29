@@ -64,6 +64,7 @@ async def _rodar(
                     reranker=rr,
                     reranker_candidatos=s.busca_reranker_candidatos,
                     norma_texto=s.busca_norma_texto,
+                    escala_tamanho=s.busca_escala_tamanho,
                 )
             pos = next((i for i, t in enumerate(r.trechos, 1) if t.id in esperados), None)
             saida.append(

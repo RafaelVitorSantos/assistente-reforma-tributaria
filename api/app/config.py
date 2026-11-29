@@ -37,6 +37,8 @@ class Settings(BaseSettings):
     busca_candidatos: int = 50  # por canal, antes da fusão
     # normalização do ts_rank_cd (bits do PostgreSQL: 1 = log do tamanho, 2 = tamanho, 32 = r/(r+1))
     busca_norma_texto: int = 34  # 2|32: divide pelo tamanho (eval de recuperação, 29/11/2026)
+    # penalidade suave por comprimento na cobertura: cobertura / (1 + ln(1 + tamanho/escala))
+    busca_escala_tamanho: float = 800  # eval de recuperação, 29/11/2026 (ADR 0014)
     busca_reranker: Literal["nenhum", "bge"] = "nenhum"
     busca_reranker_modelo: str = "BAAI/bge-reranker-v2-m3"
     busca_reranker_candidatos: int = 30

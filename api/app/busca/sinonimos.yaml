@@ -1,7 +1,11 @@
 # Expansão de consulta (PROMPT.md, regras de RAG, item 4). Cada grupo: termos equivalentes no domínio.
 # Se a pergunta contém um termo do grupo, os outros entram no canal de texto completo (OR).
 # Versionado de propósito: mudanças aqui alteram a recuperação e devem passar pelo eval.
-versao: 1
+versao: 3
+# Termos genéricos (aparecem em quase toda a base): a presença deles NÃO dispara a expansão do grupo.
+# A expansão vai do termo específico para os equivalentes ("IVA dual" -> IBS/CBS), não o contrário.
+nao_expandem: [IBS, CBS, IBS/CBS, NF-e, NFC-e, Simples, Simples Nacional, "2026", IS, CST, validação,
+  regra de validação, modelo 55, modelo 65, obrigatoriedade, obrigatória]
 grupos:
   - [IVA dual, IBS, CBS, IBS/CBS, Imposto sobre Bens e Serviços, Contribuição sobre Bens e Serviços]
   - [split payment, pagamento cindido, liquidação financeira, segregação, transação de pagamento]
@@ -21,3 +25,11 @@ grupos:
   - [rejeição, regra de validação, validação]
   - [obrigatoriedade, obrigatória, obrigado a emitir, início da obrigatoriedade]
   - [não contribuinte do ICMS, sujeito passivo não contribuinte]
+  # tributos atuais como a Constituição/ADCT os cita (o texto não diz "ICMS", diz "art. 155, II")
+  - [ICMS, "art. 155, II", imposto sobre circulação de mercadorias]
+  - [ISS, "art. 156, III", imposto sobre serviços de qualquer natureza]
+  - [PIS, Programa de Integração Social, "art. 239"]
+  - [Cofins, "art. 195, I, b", contribuição sobre a receita ou o faturamento]
+  - [IPI, "art. 153, IV", imposto sobre produtos industrializados]
+  - [extinto, extintos, extinção, extintas, deixam de existir]
+

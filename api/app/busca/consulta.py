@@ -14,6 +14,7 @@ import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -35,9 +36,17 @@ def _norm(s: str) -> str:
 
 
 @lru_cache(maxsize=1)
+def _sinonimos() -> dict[str, Any]:
+    dados: dict[str, Any] = yaml.safe_load(ARQUIVO_SINONIMOS.read_text(encoding="utf-8"))
+    return dados
+
+
 def grupos_de_sinonimos() -> tuple[tuple[str, ...], ...]:
-    dados = yaml.safe_load(ARQUIVO_SINONIMOS.read_text(encoding="utf-8"))
-    return tuple(tuple(str(t) for t in g) for g in dados["grupos"])
+    return tuple(tuple(str(t) for t in g) for g in _sinonimos()["grupos"])
+
+
+def termos_que_nao_expandem() -> frozenset[str]:
+    return frozenset(_norm(str(t)) for t in _sinonimos().get("nao_expandem", []))
 
 
 @dataclass
@@ -57,7 +66,8 @@ def analisar(pergunta: str) -> ConsultaAnalisada:
     norm = f" {_norm(pergunta)} "
     for grupo in grupos_de_sinonimos():
         presentes = [t for t in grupo if f" {_norm(t)} " in norm or _norm(t) in norm.split()]
-        if presentes:
+        # só termo específico dispara a expansão (genéricos como IBS/CBS ou NF-e não)
+        if any(_norm(t) not in termos_que_nao_expandem() for t in presentes):
             c.expansoes += [t for t in grupo if t not in presentes and t not in c.expansoes]
     for m in _RX_ART.finditer(pergunta):
         c.chaves.append(f"art{m.group(1)}" + (f"-{m.group(2).lower()}" if m.group(2) else ""))

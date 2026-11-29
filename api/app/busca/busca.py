@@ -32,11 +32,13 @@ TIPOS_DOCUMENTO = ("lei", "lc", "ec", "nt", "ato", "tabela")
 # Filtro aplicado nos três canais (repetido literalmente em cada consulta): trecho vigente na data,
 # busca_padrao, versão ativa (NT: a janela do texto escolhe a versão) e tipos de documento pedidos.
 _SQL_TEXTO = """
-    WITH q AS (
+    WITH lex AS (
+        SELECT DISTINCT x FROM unnest(tsvector_to_array(
+            to_tsvector('pt_unaccent', replace(:consulta, '/', ' ')))) x
+    ), q AS (
         SELECT to_tsquery('pt_unaccent', coalesce(nullif(array_to_string(ARRAY(
-            SELECT quote_literal(x) FROM unnest(tsvector_to_array(
-                to_tsvector('pt_unaccent', replace(:consulta, '/', ' ')))) x
-        ), ' | '), ''), 'zzzz')) AS q
+            SELECT quote_literal(x) FROM lex), ' | '), ''), 'zzzz')) AS q,
+            ARRAY(SELECT x FROM lex) AS termos
     )
     SELECT t.id FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id, q
     WHERE t.tsv @@ q.q
@@ -44,7 +46,12 @@ _SQL_TEXTO = """
       AND t.vigencia @> CAST(:data AS date)
       AND (d.tipo = 'nt' OR d.status = 'ativo')
       AND d.tipo = ANY(CAST(:tipos AS text[]))
-    ORDER BY ts_rank_cd(t.tsv, q.q, CAST(:norma AS integer)) DESC, t.id
+    -- 1º: quantos termos DISTINTOS da pergunta o trecho cobre (célula de tabela com 1 termo não
+    -- ganha de dispositivo que cobre a pergunta); 2º: rank normalizado pelo tamanho
+    ORDER BY cardinality(ARRAY(SELECT unnest(tsvector_to_array(t.tsv))
+                               INTERSECT SELECT unnest(q.termos)))
+             / (1 + ln(1 + length(t.texto) / CAST(:escala AS float))) DESC,
+             ts_rank_cd(t.tsv, q.q, CAST(:norma AS integer)) DESC, t.id
     LIMIT :n
 """
 
@@ -142,7 +149,10 @@ class Reranker:
             from sentence_transformers import CrossEncoder
 
             self._m = CrossEncoder(self._nome, max_length=512)
-        return [float(x) for x in self._m.predict([(consulta, t) for t in textos])]
+        pares = [(consulta, t) for t in textos]
+        # um lote só (todos os candidatos) e entrada truncada em 512 tokens (max_length)
+        notas = self._m.predict(pares, batch_size=max(1, len(pares)), show_progress_bar=False)
+        return [float(x) for x in notas]
 
 
 async def buscar(
@@ -157,6 +167,7 @@ async def buscar(
     reranker: Reranker | None = None,
     reranker_candidatos: int = 30,
     norma_texto: int = 34,
+    escala_tamanho: float = 800,
 ) -> ResultadoBusca:
     tempos: dict[str, float] = {}
     t0 = time.perf_counter()
@@ -175,7 +186,12 @@ async def buscar(
         r[0]
         for r in await sessao.execute(
             text(_SQL_TEXTO),
-            {**base, "consulta": consulta.texto_expandido, "norma": norma_texto},
+            {
+                **base,
+                "consulta": consulta.texto_expandido,
+                "norma": norma_texto,
+                "escala": escala_tamanho,
+            },
         )
     ]
     exato_ids: list[int] = []
