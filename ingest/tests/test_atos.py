@@ -63,7 +63,8 @@ def test_compilacao_versiona_por_dispositivo(ac4: AtoParseado, ac7: AtoParseado)
 def test_obrigatoriedade_muda_com_a_data_de_referencia(banco_limpo: Engine) -> None:
     conteudos = {AC4.sigla: PDF4, AC7.sigla: PDF7}
     r = ingerir_atos(banco_limpo, conteudos)
-    assert r.obrigatoriedades == 2 + 6 + 6 + 1 + 1  # inc I e II; § 1º antigo e novo; §§ 2º e 4º
+    # inc I e II; § 1º antigo e novo; §§ 2º e 4º; Simples (2 redações) x §§ 2º/4º x CRT 1, 2, 4
+    assert r.obrigatoriedades == 2 + 6 + 6 + 1 + 1 + 2 * 2 * 3
     assert ingerir_atos(banco_limpo, conteudos).pulado  # idempotente
     with banco_limpo.connect() as c:
         # Simples (CRT 1), NF-e: 01/01/2027 pela redação original; 01/03/2027 depois do AC 7
@@ -85,8 +86,25 @@ def test_obrigatoriedade_muda_com_a_data_de_referencia(banco_limpo: Engine) -> N
         assert mono[0]["obrigatoria_desde"] == date(2027, 1, 1)
         nci = obrigatoriedade_em(c, date(2026, 11, 28), 55, 3, "nao_contribuinte_icms")
         assert nci[0]["obrigatoria_desde"] == date(2026, 12, 1)
-        # Simples + monofásica: não mapeado (aguarda o especialista)
-        assert obrigatoriedade_em(c, date(2026, 11, 28), 55, 1, "monofasica") == []
+        # Simples + monofásica: até 12/11/2026 os dois dispositivos dão 01/01/2027 (definida);
+        # depois do AC 7, § 1º, II (01/03/2027) x § 2º (01/01/2027): incerta, sem escolher
+        antes_m = obrigatoriedade_em(c, date(2026, 11, 1), 55, 1, "monofasica")
+        assert [(x["situacao"], x["obrigatoria_desde"]) for x in antes_m] == [
+            ("definida", date(2027, 1, 1))
+        ]
+        depois_m = obrigatoriedade_em(c, date(2026, 11, 28), 55, 4, "monofasica")
+        assert [(x["situacao"], x["obrigatoria_desde"]) for x in depois_m] == [("incerta", None)]
+        cand = {x["inicio"]: x["dispositivo"] for x in depois_m[0]["metadados"]["candidatas"]}
+        assert cand == {
+            "2027-03-01": "Ato Conjunto RFB/CGIBS 7/2026, art. 1º, § 1º, II",
+            "2027-01-01": "Ato Conjunto RFB/CGIBS 4/2026, art. 1º, § 2º",
+        }
+        assert depois_m[0]["metadados"]["mais_cedo"] == "2027-01-01"
+        # Simples não contribuinte do ICMS: incerta nas duas redações (§ 4º dá 01/12/2026)
+        for d in (date(2026, 11, 1), date(2026, 11, 28)):
+            nci_s = obrigatoriedade_em(c, d, 55, 2, "nao_contribuinte_icms")
+            assert nci_s[0]["situacao"] == "incerta"
+            assert nci_s[0]["metadados"]["mais_cedo"] == "2026-12-01"
         # a nova redação aponta para a anterior e para o ato alterador
         r7 = c.execute(
             text("""SELECT t.versao_anterior_id IS NOT NULL AS tem_ant, d.identificador

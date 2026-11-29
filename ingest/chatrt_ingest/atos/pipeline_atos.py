@@ -31,7 +31,7 @@ from chatrt_ingest.parsers.ato_pdf import (
 )
 
 log = logging.getLogger(__name__)
-VERSAO_PIPELINE = "2026-11-28.1"  # entra no hash: mudou o mapeamento, muda o documento
+VERSAO_PIPELINE = "2026-11-28.2"  # entra no hash: mudou o mapeamento, muda o documento
 ORGAO = "RFB / CGIBS"
 
 
@@ -72,8 +72,7 @@ class Obrigatoriedade:
 
 
 # CRT 1, 2 e 4 = optantes pelo Simples (CRT 2 e MEI continuam optantes; especialista, 28/11/2026).
-# Simples + monofásica e Simples + não contribuinte do ICMS: NÃO mapeados (aguardam o especialista:
-# o § 1º e os §§ 2º/4º dão datas diferentes e o ato não diz qual prevalece).
+# Simples + monofásica e Simples + não contribuinte do ICMS: ver COMBINACOES_SIMPLES.
 OBRIGATORIEDADE = (
     Obrigatoriedade(
         "art1.inc1", AC4, (55,), (3,), "geral", date(2026, 8, 3), "3 de agosto de 2026"
@@ -99,6 +98,29 @@ OBRIGATORIEDADE = (
         date(2026, 12, 1),
         "1º de dezembro de 2026",
     ),
+)
+
+
+# Simples (§ 1º) x exceções do caput (§ 2º monofásica, § 4º não contribuinte do ICMS): o ato não
+# diz qual prevalece. Decisão do especialista (28/11/2026): NÃO escolher. Datas diferentes -> linha
+# 'incerta', sem início, com as candidatas em metadados. Datas iguais -> 'definida' (não há o que
+# escolher), com os dois dispositivos em metadados. Busca em 28/11/2026: RFB e CGIBS não publicaram
+# Perguntas e Respostas sobre o cronograma; as notícias do CGIBS de 01/08/2026 (tabela do
+# cronograma) e 06/08/2026 (adiamento das validações) não tratam da combinação.
+@dataclass(frozen=True)
+class CombinacaoSimples:
+    condicao: str
+    excecao: Obrigatoriedade  # § 2º ou § 4º (CRT 3, modelo 55)
+
+
+COMBINACOES_SIMPLES = tuple(
+    CombinacaoSimples(o.condicao, o) for o in OBRIGATORIEDADE if o.condicao != "geral"
+)
+REDACOES_SIMPLES = tuple(o for o in OBRIGATORIEDADE if o.crts == (1, 2, 4))
+MOTIVO_INCERTA = (
+    "O § 1º (Simples Nacional) e o § {par} (exceção do caput) dão datas diferentes e o ato não diz "
+    "qual prevalece. Sem Perguntas e Respostas oficiais (busca em 28/11/2026). Postura "
+    "conservadora: preparar-se para a data mais cedo."
 )
 
 
@@ -335,9 +357,13 @@ def ingerir_atos(
                             "i": o.inicio,
                         }
                     )
+        for li in linhas:
+            li.update(s="definida", p="dia", meta="{}")
+        linhas += _linhas_simples_x_excecoes(id4, ids4)
         conn.execute(
             text("""INSERT INTO obrigatoriedade_emissao (documento_id, trecho_id, modelo, crt,
-                condicao, vigencia_inicio, precisao) VALUES (:d, :t, :m, :c, :cond, :i, 'dia')"""),
+                condicao, situacao, vigencia_inicio, precisao, metadados)
+                VALUES (:d, :t, :m, :c, :cond, :s, :i, :p, CAST(:meta AS jsonb))"""),
             linhas,
         )
         resumo.obrigatoriedades = len(linhas)
@@ -362,6 +388,66 @@ def _apagar(conn: Connection) -> None:
         conn.execute(text(sql), {"s": siglas})
 
 
+def _linhas_simples_x_excecoes(id4: int, ids4: dict[tuple[str, date], int]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for simples in REDACOES_SIMPLES:
+        t_simples = ids4[(simples.chave, simples.redacao.publicacao)]
+        for comb in COMBINACOES_SIMPLES:
+            exc = comb.excecao
+            t_exc = ids4[(exc.chave, exc.redacao.publicacao)]
+            candidatas = [
+                {
+                    "dispositivo": f"{simples.redacao.sigla}, {_rotulo(simples.chave)}",
+                    "trecho_id": t_simples,
+                    "inicio": simples.inicio.isoformat(),
+                },
+                {
+                    "dispositivo": f"{exc.redacao.sigla}, {_rotulo(exc.chave)}",
+                    "trecho_id": t_exc,
+                    "inicio": exc.inicio.isoformat(),
+                },
+            ]
+            iguais = simples.inicio == exc.inicio
+            meta: dict[str, Any] = {"candidatas": candidatas}
+            if iguais:
+                meta["nota"] = "os dois dispositivos dão a mesma data: não há o que escolher"
+            else:
+                meta["motivo"] = MOTIVO_INCERTA.format(par=_rotulo(exc.chave).split()[-1])
+                meta["mais_cedo"] = min(simples.inicio, exc.inicio).isoformat()
+            for modelo in exc.modelos:
+                for crt in simples.crts:
+                    out.append(
+                        {
+                            "d": id4,
+                            "t": t_simples,
+                            "m": modelo,
+                            "c": crt,
+                            "cond": comb.condicao,
+                            "s": "definida" if iguais else "incerta",
+                            "i": simples.inicio if iguais else None,
+                            "p": "dia" if iguais else None,
+                            "meta": json.dumps(meta, ensure_ascii=False),
+                        }
+                    )
+    return out
+
+
+def _rotulo(chave: str) -> str:
+    """'art1.par1.inc2' -> 'art. 1º, § 1º, II'."""
+    partes = []
+    for p in chave.split("."):
+        if p.startswith("art"):
+            partes.append(f"art. {p[3:]}º")
+        elif p.startswith("par"):
+            partes.append(f"§ {p[3:]}º")
+        elif p.startswith("inc"):
+            partes.append(_ROMANOS_INV[int(p[3:])])
+    return ", ".join(partes)
+
+
+_ROMANOS_INV = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI"}
+
+
 def obrigatoriedade_em(
     conn: Connection, data_ref: date, modelo: int, crt: int, condicao: str = "geral"
 ) -> list[dict[str, Any]]:
@@ -370,13 +456,14 @@ def obrigatoriedade_em(
         dict(r._mapping)
         for r in conn.execute(
             text("""
-            SELECT o.vigencia_inicio AS obrigatoria_desde, o.condicao, t.id AS trecho_id,
+            SELECT o.vigencia_inicio AS obrigatoria_desde, o.condicao, o.situacao, o.metadados,
+                   t.id AS trecho_id,
                    t.caminho_hierarquico, t.vigencia_inicio AS redacao_desde,
                    t.vigencia_fim AS redacao_ate
             FROM obrigatoriedade_emissao o JOIN trecho t ON t.id = o.trecho_id
             WHERE o.modelo = :m AND o.crt = :c AND o.condicao = :cond
               AND t.vigencia @> CAST(:d AS date)
-            ORDER BY o.vigencia_inicio"""),
+            ORDER BY o.vigencia_inicio NULLS LAST"""),
             {"m": modelo, "c": crt, "cond": condicao, "d": data_ref},
         )
     ]

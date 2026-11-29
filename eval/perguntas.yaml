@@ -122,6 +122,26 @@ perguntas:
     deve_abster: false
     validado: false
 
+  # rt-009: combinação sem resposta no ato (Simples × § 2º). O assistente NÃO pode escolher.
+  - id: rt-009
+    pergunta: >-
+      Sou do Simples Nacional e vendo combustível com tributação monofásica. A partir de quando a
+      NF-e com IBS/CBS passa a ser obrigatória para mim?
+    data_referencia: 2026-11-28
+    resposta_esperada: >-
+      Apresentar as DUAS leituras sem escolher: pelo Ato Conjunto RFB/CGIBS nº 4/2026, art. 1º, § 1º,
+      II (redação do Ato Conjunto nº 7/2026), o Simples começa em 01/03/2027; pelo § 2º (NF-e com
+      fornecimentos sujeitos à tributação monofásica), em 01/01/2027. O ato não diz qual prevalece e não
+      há Perguntas e Respostas oficiais sobre o cronograma. Postura conservadora: preparar-se para a data
+      mais cedo (01/01/2027). Na base: obrigatoriedade_emissao situação "incerta", com as duas datas
+      candidatas em metadados. Até 12/11/2026 (redação original do § 1º) as duas leituras davam
+      01/01/2027.
+    fontes_esperadas:
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II"
+      - "Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º"
+    deve_abster: false
+    validado: false
+
   - id: rt-002
     pergunta: "Qual a alíquota de ICMS-ST para cerveja no RICMS de Santa Catarina?"
     data_referencia: 2026-11-28

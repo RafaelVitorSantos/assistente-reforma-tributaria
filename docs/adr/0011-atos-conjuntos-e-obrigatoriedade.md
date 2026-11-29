@@ -1,6 +1,6 @@
 # ADR 0011 — Atos Conjuntos RFB/CGIBS e camada legal de obrigatoriedade
 
-- **Status:** aceito (a combinação Simples × §§ 2º e 4º aguarda o especialista)
+- **Status:** aceito
 - **Data:** 2026-11-28
 - **Relacionados:** ADR 0006 (camada legal × técnica), ADR 0008 (pipeline de leis)
 
@@ -32,14 +32,25 @@ linhas de pontos para os dispositivos mantidos. A fonte é o PDF oficial publica
    | § 1º, II (AC 7, desde 13/11/2026) | 55, 65 | 1, 2, 4 | geral | 01/03/2027 |
    | § 2º (AC 4) | 55 | 3 | monofásica | 01/01/2027 |
    | § 4º (AC 4) | 55 | 3 | não contribuinte do ICMS | 01/12/2026 |
+   | § 1º (AC 4) × § 2º | 55 | 1, 2, 4 | monofásica | 01/01/2027 (as duas leituras coincidem) |
+   | § 1º, II (AC 7) × § 2º | 55 | 1, 2, 4 | monofásica | **incerta** (01/03/2027 × 01/01/2027) |
+   | § 1º (AC 4) × § 4º | 55 | 1, 2, 4 | não contribuinte | **incerta** (01/01/2027 × 01/12/2026) |
+   | § 1º, II (AC 7) × § 4º | 55 | 1, 2, 4 | não contribuinte | **incerta** (01/03/2027 × 01/12/2026) |
 
 5. **Consulta por data de referência** (`obrigatoriedade_em`): linhas cujo trecho está vigente na data.
    Em 01/11/2026 o Simples na NF-e responde 01/01/2027; em 28/11/2026 responde 01/03/2027 (eval rt-004
    e rt-003).
-6. **Não mapeado, à espera do especialista:** Simples (CRT 1, 2, 4) com fornecimento monofásico na NF-e
-   (§ 2º dá 01/01/2027, § 1º, II dá 01/03/2027) e Simples não contribuinte do ICMS (§ 4º dá 01/12/2026,
-   § 1º, II dá 01/03/2027). O ato não diz qual prevalece. Também fica fora a importação de bens
-   materiais (§ 3º remete ao prazo da Duimp), porque `condicao` ainda não tem esse caso.
+6. **Simples × §§ 2º e 4º** (especialista, 28/11/2026: não escolher). Simples (CRT 1, 2, 4) com
+   fornecimento monofásico na NF-e (§ 1º × § 2º) e Simples não contribuinte do ICMS (§ 1º × § 4º):
+   com datas diferentes, a linha fica `situacao = 'incerta'`, sem início (migração 0007), com as
+   candidatas em `metadados.candidatas` (dispositivo, trecho e data), `metadados.mais_cedo` e o
+   motivo. Na redação original do § 1º (até 12/11/2026), Simples × § 2º dá 01/01/2027 nas duas
+   leituras e fica `definida`, com os dois dispositivos em metadados. Busca em 28/11/2026: RFB e CGIBS
+   **não** publicaram Perguntas e Respostas sobre o cronograma (o único Q&A oficial encontrado é o da
+   DeRE). As notícias do CGIBS de 01/08/2026 (tabela do cronograma) e de 06/08/2026 (adiamento das
+   validações, Ato Técnico Conjunto 1/2026) não tratam da combinação. Eval: rt-009 exige as duas
+   leituras e a postura conservadora (preparar-se para a data mais cedo). Fica fora a importação de
+   bens materiais (§ 3º remete ao prazo da Duimp), porque `condicao` ainda não tem esse caso.
 7. **Idempotência:** hash dos dois PDFs + `VERSAO_PIPELINE`. Com o mesmo hash, a ingestão é pulada. Com
    `--forcar` ou hash diferente, os documentos e linhas dos dois atos são regravados. Quando houver
    citações gravadas (Fase 2), a regravação passa a exigir versionamento, como nas leis.
