@@ -16,6 +16,7 @@ dependencies = [
     "anthropic>=2.14",
     "claude-agent-sdk>=0.2",
     "jsonschema>=4.23",
+    "pyyaml>=6.0",  # sinônimos da busca (app/busca/sinonimos.yaml)
     # Embeddings padrão (BGE-M3 local). No Docker/CI, o torch vem do índice CPU (sem CUDA).
     "sentence-transformers>=3.0",
 ]
@@ -27,6 +28,7 @@ dev = [
     "ruff>=0.8",
     "mypy>=1.13",
     "types-jsonschema",
+    "types-PyYAML",
 ]
 
 [build-system]

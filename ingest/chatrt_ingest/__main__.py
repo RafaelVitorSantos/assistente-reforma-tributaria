@@ -271,6 +271,16 @@ def cmd_ingerir_tabelas(args: argparse.Namespace) -> None:
     )
 
 
+def cmd_avaliar_busca(args: argparse.Namespace) -> None:
+    from chatrt_ingest.avaliar_busca import avaliar
+
+    destino = Path("docs/relatorios/eval-recuperacao.md")
+    destino.write_text(
+        avaliar(Path("eval/perguntas.yaml"), com_reranker=args.reranker, k=args.k), encoding="utf-8"
+    )
+    print(f"eval de recuperação gravado em {destino}")
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -298,6 +308,9 @@ def main(argv: list[str] | None = None) -> None:
     ib.add_argument(
         "--com-base", action="store_true", help="compara com o CRT 4 gravado na base (antes)"
     )
+    av = sub.add_parser("avaliar-busca", help="eval de recuperação (acerto@k, MRR, latência)")
+    av.add_argument("--reranker", action="store_true", help="mede também com o cross-encoder")
+    av.add_argument("--k", type=int, default=10)
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
     sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
@@ -323,6 +336,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_relatorio_nt(args)
     elif args.cmd == "relatorio-ibscbs":
         cmd_relatorio_ibscbs(args)
+    elif args.cmd == "avaliar-busca":
+        cmd_avaliar_busca(args)
     elif args.cmd == "cobertura":
         cmd_cobertura(args)
     elif args.cmd == "revisao-eval":

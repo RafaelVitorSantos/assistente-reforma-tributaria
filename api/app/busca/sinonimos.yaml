@@ -1,0 +1,23 @@
+# Expansão de consulta (PROMPT.md, regras de RAG, item 4). Cada grupo: termos equivalentes no domínio.
+# Se a pergunta contém um termo do grupo, os outros entram no canal de texto completo (OR).
+# Versionado de propósito: mudanças aqui alteram a recuperação e devem passar pelo eval.
+versao: 1
+grupos:
+  - [IVA dual, IBS, CBS, IBS/CBS, Imposto sobre Bens e Serviços, Contribuição sobre Bens e Serviços]
+  - [split payment, pagamento cindido, liquidação financeira, segregação, transação de pagamento]
+  - [NT da reforma, NT 2025.002, RTC, reforma tributária do consumo]
+  - [Imposto Seletivo, IS, imposto do pecado]
+  - [Simples Nacional, Simples, optante, MEI, microempreendedor individual, CRT 1, CRT 2, CRT 4]
+  - [regime normal, regime regular, CRT 3]
+  - [cClassTrib, classificação tributária, código de classificação tributária]
+  - [CST, código de situação tributária]
+  - [crédito presumido, cCredPres]
+  - [alíquota de teste, alíquota de 0,9%, alíquota de 0,1%, período de teste, 2026]
+  - [cesta básica, Cesta Básica Nacional de Alimentos, alíquota zero]
+  - [monofásica, tributação monofásica, combustíveis]
+  - [NFC-e, modelo 65, nota fiscal de consumidor]
+  - [NF-e, modelo 55, nota fiscal eletrônica]
+  - [DANFE, documento auxiliar]
+  - [rejeição, regra de validação, validação]
+  - [obrigatoriedade, obrigatória, obrigado a emitir, início da obrigatoriedade]
+  - [não contribuinte do ICMS, sujeito passivo não contribuinte]

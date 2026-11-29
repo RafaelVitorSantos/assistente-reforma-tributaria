@@ -31,6 +31,16 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     voyage_api_key: SecretStr | None = None
 
+    # Busca híbrida (Fase 2). Reranker desligado por padrão: só liga se o eval de recuperação
+    # melhorar.
+    busca_k: int = 12  # trechos enviados ao LLM (8 a 15, PROMPT.md)
+    busca_candidatos: int = 50  # por canal, antes da fusão
+    # normalização do ts_rank_cd (bits do PostgreSQL: 1 = log do tamanho, 2 = tamanho, 32 = r/(r+1))
+    busca_norma_texto: int = 34  # 2|32: divide pelo tamanho (eval de recuperação, 29/11/2026)
+    busca_reranker: Literal["nenhum", "bge"] = "nenhum"
+    busca_reranker_modelo: str = "BAAI/bge-reranker-v2-m3"
+    busca_reranker_candidatos: int = 30
+
     cors_origins: list[str] = ["http://localhost:3001"]
 
 
