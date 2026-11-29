@@ -218,8 +218,9 @@ perguntas:
       vale só para a NFC-e (modelo 65): o "55/" foi riscado. A regra já era 55/65 desde a v1.00 (a
       extensão à NF-e com DANFE Simplificado Tipo 2 não foi feita na v1.10). Produção do modelo 65:
       15/06/2026 (linha da v1.00 "Alteração da regra W16-40 que permite que cada UF defina o valor
-      limite…", decisão do especialista em 29/11/2026). Modelo 55 até a v1.11: data pendente
-      (03/08/2026 ou 05/10/2026); a resposta não deve afirmar que a NF-e foi rejeitada.
+      limite…", decisão do especialista em 29/11/2026). Modelo 55 até a v1.11: INCERTA, com as datas
+      candidatas 03/08/2026 (v1.00) e 05/10/2026 (v1.10); a resposta não deve afirmar que a NF-e foi
+      rejeitada.
     fontes_esperadas:
       - "NT 2026.002 regra W16-40"
     deve_abster: false

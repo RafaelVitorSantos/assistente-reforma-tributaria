@@ -403,23 +403,43 @@ def _gravar_versao(
 # Data de produção por regra x modelo decidida pelo especialista (a data de uma linha do
 # cronograma vale para a alteração que ela introduz). W16-40, modelo 65: a linha da v1.00 "Alteração
 # da regra W16-40 que permite que cada UF defina o valor limite para emissão de NFC-e (mod. 65)…".
-DATAS_POR_MODELO_CONFIRMADAS: dict[str, dict[tuple[str, int], tuple[str, str]]] = {
+_CANDIDATAS_W16 = (
+    "datas candidatas: 03/08/2026 (cronograma v1.00, linha 'Atualização de domínio em campos "
+    "da NF-e/NFC-e (schema) e de regras de validação') e 05/10/2026 (cronograma v1.10, linha "
+    "'Criação da regra BA02-35 e VC02-40…'); caso residual: incerta (especialista, 29/11/2026)"
+)
+# Valor: (data AAAA-MM-DD | None = incerta, fonte/nota).
+DATAS_POR_MODELO_CONFIRMADAS: dict[str, dict[tuple[str, int], tuple[str | None, str]]] = {
     "2026.002": {
         ("W16-40", 65): (
             "2026-06-15",
             "cronograma v1.00, linha 'Alteração da regra W16-40 que permite que cada UF defina o "
             "valor limite para emissão de NFC-e (mod. 65)' (especialista, 29/11/2026)",
         ),
+        ("W16-40", 55): (None, _CANDIDATAS_W16),
+        ("W16-50", 55): (None, _CANDIDATAS_W16),
+        ("W16-60", 55): (None, _CANDIDATAS_W16),
+        ("W16-50", 65): (None, _CANDIDATAS_W16),
+        ("W16-60", 65): (None, _CANDIDATAS_W16),
     },
 }
 
 
 def _historia_modelos(proc: list[NTProcessada]) -> dict[str, list[tuple[str, tuple[int, ...]]]]:
+    """História dos modelos de cada regra, versão a versão. Versão em que a regra NÃO existe entra
+    como lacuna `()` (ex.: UB63-10 removida na v1.01 e recriada na v1.40 só com o 55: é recriação,
+    não retirada do 65). Regra presente sem modelo identificado não entra (não interrompe a
+    história).
+    """
     hist: dict[str, list[tuple[str, tuple[int, ...]]]] = {}
     for p in proc:
+        presentes = {r.codigo for r in p.regras}
         for r in p.regras:
             if r.modelos and "~" not in r.codigo:
                 hist.setdefault(r.codigo, []).append((p.versao.versao, r.modelos))
+        for codigo, h in hist.items():
+            if codigo not in presentes:
+                h.append((p.versao.versao, ()))
     return hist
 
 
@@ -435,31 +455,47 @@ def _desfazer_extensoes(
     (especialista, 29/11/2026). Vale para todas as versões da sequência em que o modelo existiu."""
     hist = _historia_modelos(proc)
     pub = {p.versao.versao: p.versao.publicacao for p in proc}
+    prod = {p.versao.versao: p.producao for p in proc}
+    prod_fonte = {p.versao.versao: p.producao_fonte for p in proc}
     for codigo, h in hist.items():
         for (v_ant, m_ant), (v_nov, m_nov) in itertools.pairwise(h):
             retirados = set(m_ant) - set(m_nov)
             if not retirados or not set(m_nov):
                 continue
-            # só "estende e desfaz": o modelo retirado tem de ter entrado por extensão numa versão
-            # anterior (modelo retirado sem extensão anterior fica para decisão do especialista)
+            # "estende e desfaz" (o modelo entrou por extensão): publicação da versão que desfez.
+            # Modelo retirado sem extensão anterior: PRODUÇÃO da versão que o retirou; sem data de
+            # produção própria, o modelo antigo continua valendo (especialista, 29/11/2026).
             _intro, ext = _extensoes([x for x in h if chave_versao(x[0]) <= chave_versao(v_ant)])
-            retirados = {m for m in retirados if any(m in e for e in ext.values())}
-            if not retirados:
-                continue
-            fim = pub.get(v_nov)
-            if fim is None:
-                continue
             for m in retirados:
+                if any(m in e for e in ext.values()):
+                    fim, como = pub.get(v_nov), "publicada em"
+                elif prod_fonte.get(v_nov) == "cronograma":
+                    fim, como = prod.get(v_nov), "produção em"
+                else:
+                    resumo.extensoes_desfeitas.append(
+                        f"{codigo} mod {m}: retirado na v{v_nov}, sem data de produção própria; "
+                        "o modelo antigo continua valendo"
+                    )
+                    _anotar_modelo(
+                        conn,
+                        ids,
+                        h,
+                        v_ant,
+                        codigo,
+                        m,
+                        f"modelo {m} retirado na v{v_nov}, versão sem data de produção no próprio "
+                        "cronograma: o modelo antigo continua valendo",
+                    )
+                    continue
+                if fim is None:
+                    continue
                 # versões da sequência contínua em que m existiu, até v_ant
                 seq: list[str] = []
                 for v, mods in h:
                     if chave_versao(v) > chave_versao(v_ant):
                         break
                     seq = [*seq, v] if m in mods else []
-                nota = (
-                    f"extensão ao modelo {m} desfeita na v{v_nov} (publicada em {fim}): janela da "
-                    "extensão encerrada"
-                )
+                nota = f"modelo {m} retirado na v{v_nov} ({como} {fim}): vigência encerrada"
                 for v in seq:
                     linhas = conn.execute(
                         text("""SELECT r.id, rv.crt, rv.situacao, rv.vigencia_inicio,
@@ -481,7 +517,21 @@ def _desfazer_extensoes(
                                 resumo.extensoes_desfeitas.append(
                                     f"{codigo} v{v} CRT {x.crt} mod {m}: encerrada em {fim}"
                                 )
-                        elif x.situacao in ("definida", "implementacao_futura", "incerta"):
+                        elif x.situacao == "incerta":
+                            # datas candidatas: se produziu efeitos, terminou em `fim`
+                            conn.execute(
+                                text("""UPDATE regra_vigencia SET
+                                nota = concat_ws(' | ', nota, CAST(:n AS text))
+                                WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m
+                                  AND coalesce(nota, '') NOT LIKE '%retirado na%'"""),
+                                {
+                                    "n": nota + " (se produziu efeitos, terminou nessa data)",
+                                    "r": x.id,
+                                    "c": x.crt,
+                                    "m": m,
+                                },
+                            )
+                        elif x.situacao in ("definida", "implementacao_futura"):
                             prevista = (
                                 f"; produção prevista {x.vigencia_inicio}"
                                 if x.vigencia_inicio
@@ -502,6 +552,31 @@ def _desfazer_extensoes(
                             resumo.extensoes_desfeitas.append(
                                 f"{codigo} v{v} CRT {x.crt} mod {m}: sem_efeitos"
                             )
+
+
+def _anotar_modelo(
+    conn: Connection,
+    ids: dict[str, int],
+    h: list[tuple[str, tuple[int, ...]]],
+    v_ant: str,
+    codigo: str,
+    m: int,
+    nota: str,
+) -> None:
+    seq: list[str] = []  # só a sequência contínua em que o modelo existiu até v_ant
+    for v, mods in h:
+        if chave_versao(v) > chave_versao(v_ant):
+            break
+        seq = [*seq, v] if m in mods else []
+    for v in seq:
+        conn.execute(
+            text("""UPDATE regra_vigencia rv
+            SET nota = concat_ws(' | ', rv.nota, CAST(:n AS text))
+            FROM regra_validacao r WHERE rv.regra_validacao_id = r.id AND r.nt_id = :d
+              AND r.codigo = :c AND rv.modelo = :m
+              AND coalesce(rv.nota, '') NOT LIKE '%' || CAST(:n AS text) || '%'"""),
+            {"n": nota, "d": ids[v], "c": codigo, "m": m},
+        )
 
 
 def vincular_secao_mei(engine: Engine) -> int:

@@ -179,6 +179,17 @@ def grupo_ibscbs(regra: RegraNT, xpaths: dict[str, str | None]) -> bool | None:
     return xp == XPATH_IBSCBS or xp.startswith(XPATH_IBSCBS + "/")
 
 
+def _inicio_da_sequencia(historia: list[tuple[str, tuple[int, ...]]]) -> str | None:
+    """Versão em que começa a última sequência contínua da regra (depois da última lacuna `()`)."""
+    inicio: str | None = None
+    for versao, mods in historia:
+        if not mods:
+            inicio = None
+        elif inicio is None:
+            inicio = versao
+    return inicio
+
+
 def _extensoes(
     historia: list[tuple[str, tuple[int, ...]]],
 ) -> tuple[dict[int, str], dict[str, frozenset[int]]]:
@@ -211,7 +222,7 @@ def calcular(
     historico: bool = False,
     nota_derivada: str = NOTA_DERIVADA,
     historia_modelos: dict[str, list[tuple[str, tuple[int, ...]]]] | None = None,
-    datas_confirmadas: dict[tuple[str, int], tuple[str, str]] | None = None,
+    datas_confirmadas: dict[tuple[str, int], tuple[str | None, str]] | None = None,
 ) -> dict[str, VigenciaRegra]:
     """`crts_definidos_pela_nt`: CRTs cuja data a própria NT dá (NT 2025.002: só o 3; NT 2026.005,
     específica do Simples: 1, 2 e 3; NTs posteriores: todos). `nt_mei_sem_ibscbs`: a NT 2026.005 já
@@ -257,8 +268,11 @@ def calcular(
         else:
             linhas = sorted(citacoes.get(codigo, []), key=lambda x: chave_versao(x.versao))
 
+        historia = (historia_modelos or {}).get(codigo, [])
+        criada_em = _inicio_da_sequencia(historia)
+
         def escolher(
-            linhas_m: list[LinhaCronograma], obs: _Observacoes = obs
+            linhas_m: list[LinhaCronograma], obs: _Observacoes = obs, desde: str | None = criada_em
         ) -> tuple[Vig, list[dict[str, Any]]]:
             candidatas: list[Vig] = []
             for linha in reversed(linhas_m):  # mais recente primeiro
@@ -272,6 +286,22 @@ def calcular(
                 desc = [v.__dict__ for v in candidatas]
             elif candidatas:
                 b, desc = candidatas[0], [v.__dict__ for v in candidatas[1:]]
+            elif (
+                entrada is not None
+                and desde is not None
+                and chave_versao(entrada[0].versao) < chave_versao(desde)
+            ):
+                # a linha de entrada é de antes da (re)criação da regra: a data dela não vale para a
+                # alteração que criou a regra (especialista, 29/11/2026)
+                b = Vig(
+                    "incerta",
+                    fonte="sem data para a versão que criou a regra",
+                    nota=(
+                        f"regra criada/recriada na v{desde}, sem linha de cronograma a partir "
+                        "dela; "
+                        f"a linha de entrada é da v{entrada[0].versao} (anterior)"
+                    ),
+                )
             elif entrada is not None:
                 linha_e, d_e = entrada
                 b = Vig(
@@ -296,8 +326,11 @@ def calcular(
                 if (m not in intro or chave_versao(x.versao) >= chave_versao(intro[m]))
                 and (not ext.get(x.versao) or m in ext[x.versao])
             ]
-            if linhas_m != linhas:
-                b_m, _d = escolher(linhas_m)
+            desde_m = max(
+                (v for v in (criada_em, intro.get(m)) if v), key=chave_versao, default=None
+            )
+            if linhas_m != linhas or desde_m != criada_em:
+                b_m, _d = escolher(linhas_m, desde=desde_m)
                 nota_ext = (
                     f"data da alteração que introduziu o modelo {m} (v{intro[m]})"
                     if m in intro and ext.get(intro[m])
@@ -313,7 +346,11 @@ def calcular(
                 )
         for m in r.modelos:
             if conf := (datas_confirmadas or {}).get((codigo, m)):
-                bases[m] = Vig("definida", conf[0], "dia", conf[1], "data por modelo confirmada")
+                bases[m] = (
+                    Vig("definida", conf[0], "dia", conf[1], "data por modelo confirmada")
+                    if conf[0]
+                    else Vig("incerta", fonte="especialista: data por modelo", nota=conf[1])
+                )
         base, descartadas = escolher(linhas)
         if r.modelos and min(r.modelos) in bases:
             base = bases[min(r.modelos)]

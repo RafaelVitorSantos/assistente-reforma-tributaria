@@ -384,13 +384,14 @@ def test_modelo_derivado_entra_na_nota() -> None:
 
 @pytest.mark.integracao
 def test_precedencia_entre_nts_encerra_a_anterior(banco_limpo: Engine, tmp_path: Path) -> None:
-    # mesmo recorte ingerido como duas NTs diferentes; a "2026.999" trata as regras depois
+    # mesmo recorte ingerido como duas NTs diferentes; a "2026.999" trata as regras depois.
+    # Rótulo "1.00": as regras contam como criadas na 1ª versão (a linha de entrada vale para elas)
     from chatrt_ingest.nt.precedencia import aplicar
 
     ingerir_nt(
         banco_limpo,
         FONTE,
-        [_versao("nt2025002_v153_versao.pdf", "1.53", date(2026, 10, 30))],
+        [_versao("nt2025002_v153_versao.pdf", "1.00", date(2026, 10, 30))],
         dir_cache=tmp_path,
     )
     outra = FonteNT("2026.999", "nfe", frozenset({1, 2, 3, 4}))
@@ -490,7 +491,7 @@ def test_w16_40_modelo_65_pela_linha_da_v100(banco_limpo: Engine, tmp_path: Path
         linhas = {
             (x.versao, x.modelo): x
             for x in c.execute(
-                text("""SELECT d.versao, rv.modelo, rv.situacao, rv.vigencia_inicio
+                text("""SELECT d.versao, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.nota
                 FROM regra_vigencia rv JOIN regra_validacao r ON r.id = rv.regra_validacao_id
                 JOIN documento_fonte d ON d.id = r.nt_id
                 WHERE r.codigo = 'W16-40' AND rv.crt = 3""")
@@ -500,6 +501,11 @@ def test_w16_40_modelo_65_pela_linha_da_v100(banco_limpo: Engine, tmp_path: Path
         date(2026, 6, 15)
     }
     assert linhas[("1.11", 55)].situacao == "nao_aplicavel"  # a v1.11 riscou o "55/"
+    # modelo 55 (v1.00 a v1.10): caso residual, incerta com as duas datas candidatas
+    assert linhas[("1.00", 55)].situacao == "incerta"
+    assert "03/08/2026" in linhas[("1.00", 55)].nota and "05/10/2026" in linhas[("1.00", 55)].nota
+    # retirado na v1.11: termina na produção da v1.11, se tiver produzido efeitos
+    assert "retirado na v1.11" in linhas[("1.10", 55)].nota
 
 
 @pytest.mark.integracao
@@ -529,3 +535,40 @@ def test_precedencia_empate_fica_incerta(banco_limpo: Engine, tmp_path: Path) ->
             .all()
         )
     assert sit == ["incerta"]
+
+
+def test_historia_com_lacuna_nao_e_retirada_de_modelo() -> None:
+    # UB63-10: (55, 65) na v1.00, ausente da v1.01 à v1.36, recriada na v1.40 só com o 55
+    from chatrt_ingest.nt.pipeline_nt import NTProcessada, _historia_modelos
+
+    def p(versao: str, regras: list[RegraNT]) -> NTProcessada:
+        return NTProcessada(VersaoNT(versao, None, "u", b""), regras, [], "h")
+
+    h = _historia_modelos(
+        [
+            p("1.00", [_regra("UB63-10", modelos=(55, 65))]),
+            p("1.01", [_regra("X-10")]),
+            p("1.40", [_regra("UB63-10", modelos=(55,))]),
+        ]
+    )["UB63-10"]
+    assert h == [("1.00", (55, 65)), ("1.01", ()), ("1.40", (55,))]
+
+
+def test_linha_de_entrada_nao_vale_para_regra_criada_depois() -> None:
+    # linha de entrada da v1.30; regra criada na v1.50 sem linha própria: incerta
+    entrada = LinhaCronograma(
+        "1.30",
+        "Entrada do schema, das Regras de Validação",
+        [],
+        [],
+        [DataNT("10/11/2025", "2025-11-10", "dia")],
+        [],
+        3,
+    )
+    hist_antiga = {"A-10": [("1.00", (55,)), ("1.30", (55,)), ("1.50", (55,))]}
+    hist_nova = {"N-10": [("1.30", ()), ("1.50", (55,))]}
+    antiga = calcular([_regra("A-10", modelos=(55,))], [entrada], historia_modelos=hist_antiga)
+    nova = calcular([_regra("N-10", modelos=(55,))], [entrada], historia_modelos=hist_nova)
+    assert antiga["A-10"].producao_crt3.inicio == "2025-11-10"
+    assert nova["N-10"].producao_crt3.situacao == "incerta"
+    assert "criada/recriada na v1.50" in (nova["N-10"].producao_crt3.nota or "")

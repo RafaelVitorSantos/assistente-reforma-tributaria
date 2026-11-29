@@ -90,14 +90,30 @@ nessa data ou depois, ou nunca teve data, vira `sem_efeitos`.
 Busca nas 31 versões das 7 NTs (história de modelos de cada regra):
 - **"Estende e desfaz": nenhum caso.**
 - **Extensão:** só a C18-10 (NT 2026.002, 55 → 55/65 na v1.10).
-- **Modelo retirado sem extensão anterior** (14 regras, **pendente do especialista**): B25-100,
-  B25-80, UB63-10, UB76-10, UB77-10, UB78-10, UB82-10, VC02-05, VC02-10, VC02-20, VC02-30 (NT
-  2025.002, 65 retirado) e W16-40/50/60 (NT 2026.002, 55 retirado na v1.11).
+- **Modelo retirado sem extensão anterior** (decisão de 29/11/2026): o modelo termina na
+  **produção** da versão que o retirou; se essa versão não tem data de produção no próprio
+  cronograma, o modelo antigo continua valendo (como na B25b-20). Linha que começaria nessa data ou
+  depois, ou que nunca teve data, vira `sem_efeitos`; linha `incerta` recebe nota ("se produziu
+  efeitos, terminou nessa data"). Regra **removida e recriada** (ex.: UB63-10, ausente da v1.01 à
+  v1.36) não é retirada de modelo: a versão sem a regra entra na história como lacuna.
 
-**W16-40.** Correção de uma premissa minha: a regra já era 55/65 na v1.00 (a extensão à NF-e não foi
-feita na v1.10). O modelo 65 recebe 15/06/2026 (linha da v1.00, "Alteração da regra W16-40 que
-permite que cada UF defina o valor limite para emissão de NFC-e (mod. 65)…"), como decidido
-(`DATAS_POR_MODELO_CONFIRMADAS`). O modelo 55 aguarda decisão: na v1.00 a regra é citada também pela
-linha "Atualização de domínio… e de regras de validação" (03/08/2026) e, na v1.10, pela linha
-"Criação da regra BA02-35 e VC02-40…" (05/10/2026); a v1.11 (publicada em 01/10/2026) riscou o "55/".
+**W16-40/50/60.** A regra já era 55/65 na v1.00; a v1.11 riscou o "55/". Modelo 65 da W16-40:
+15/06/2026 (linha da v1.00 "Alteração da regra W16-40 que permite que cada UF defina o valor limite
+para emissão de NFC-e (mod. 65)…"). Modelo 55 das três e modelo 65 da W16-50/60: `incerta`, com as
+datas candidatas na nota (03/08/2026, linha da v1.00 "Atualização de domínio… e de regras de
+validação"; 05/10/2026, linha da v1.10 "Criação da regra BA02-35 e VC02-40…").
+
+**Regra geral (especialista, 29/11/2026):** caso residual que exija mais de uma rodada de
+investigação fica `incerta`, com as candidatas e os dispositivos na nota.
+
+**Linha de entrada e regras criadas depois dela** (29/11/2026, consequência do princípio). A data
+derivada da "linha de entrada" (NT 2025.002: v1.30, "Entrada do schema, das Regras de Validação…",
+10/11/2025) só vale para regras que já existiam nessa versão. Regra criada ou recriada depois dela, e
+sem linha de cronograma a partir da sua criação, fica `incerta` ("regra criada/recriada na vX, sem
+linha de cronograma a partir dela"). Antes, essas regras saíam com produção em 10/11/2025, anterior à
+própria existência delas. Efeito na versão ativa: 62 regras da NT 2025.002 (49 criadas na v1.50, 9 na
+v1.40, 2 na v1.51, 1 na v1.33 e 1 na v1.52) e 3 da NT 2026.007 (criadas na v1.10).
+**Pendente:** as 49 da v1.50 (tributação monofásica, UB85a a UB105) podem receber 16/11/2026 da linha
+geral da própria v1.50 ("Reformulação do layout da tributação monofásica de combustíveis e regras de
+validação").
 

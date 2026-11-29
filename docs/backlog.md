@@ -46,15 +46,12 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
 - **Adiamento das validações (notícia do CGIBS de 06/08/2026)**: o texto do ATC 1/2026 não lista
   regras nem datas. Se sair ato com a lista, criar a camada (1) "ato que suspende ou adia" (ADR 0012,
   item 2).
-- **W16-40/50/60 (NT 2026.002), modelo 55**: a regra era 55/65 desde a v1.00 e a v1.11 riscou o
-  "55/" (corrigido em 29/11/2026: a extensão não foi feita na v1.10). Modelo 65 da W16-40 = 15/06/2026
-  (decidido). Falta decidir a data do 55 (linha da v1.00 de 03/08/2026 ou linha da v1.10 de
-  05/10/2026) e a data do 65 da W16-50/60.
-- **Modelo retirado sem extensão anterior** (14 regras; ADR 0012, item 5): encerrar o modelo como
-  regra removida (produção da versão que retirou) ou pela publicação, como no "estende e desfaz"?
+- ~~W16-40/50/60 modelo 55 e modelo retirado sem extensão~~: decididos em 29/11/2026 (ADR 0012).
 - **C18-10, modelo 65 (NT 2026.002)**: entrou na v1.10 sem linha de cronograma própria e ficou
   `incerta` pelo princípio da data por alteração.
 - ~~Modelo das regras de evento~~: pela descrição do evento (ADR 0012, item 3).
 - **Regras da NT 2026.002 não citadas no cronograma**: ficam `incerta` ("sem data na NT"). Muitas
   são regras antigas reescritas, com data de produção nas observações ("01/10/2025 em produção").
+- **Regras criadas depois da linha de entrada** (ADR 0012): 62 + 3 ficaram `incerta`. Decidir se as 49
+  da v1.50 (monofásica) recebem 16/11/2026 da linha geral da própria versão.
 
