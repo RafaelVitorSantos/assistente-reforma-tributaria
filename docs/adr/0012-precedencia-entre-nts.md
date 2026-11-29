@@ -113,7 +113,10 @@ sem linha de cronograma a partir da sua criação, fica `incerta` ("regra criada
 linha de cronograma a partir dela"). Antes, essas regras saíam com produção em 10/11/2025, anterior à
 própria existência delas. Efeito na versão ativa: 62 regras da NT 2025.002 (49 criadas na v1.50, 9 na
 v1.40, 2 na v1.51, 1 na v1.33 e 1 na v1.52) e 3 da NT 2026.007 (criadas na v1.10).
-**Pendente:** as 49 da v1.50 (tributação monofásica, UB85a a UB105) podem receber 16/11/2026 da linha
-geral da própria v1.50 ("Reformulação do layout da tributação monofásica de combustíveis e regras de
-validação").
+**Decidido (29/11/2026):** regra criada numa versão posterior à linha de entrada e sem linha própria
+usa a linha geral de regras de validação da **própria versão de criação**, se houver: as 49 da v1.50
+(tributação monofásica, UB85a a UB105) recebem 16/11/2026, fonte "derivada: linha da v1.50
+('Reformulação do layout da tributação monofásica…')". As outras 13 da NT 2025.002 e as 3 da NT
+2026.007 ficam `incerta`. Princípio aceito: uma data derivada não vale para regras criadas depois da
+versão de onde ela vem.
 

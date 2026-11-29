@@ -146,6 +146,20 @@ def _vig_de_linha(
     return Vig("definida", d.inicio, d.precisao, fonte, NOTA_ATE if d.ate else None)
 
 
+def linhas_gerais_por_versao(
+    cronograma: list[LinhaCronograma],
+) -> dict[str, tuple[LinhaCronograma, DataNT]]:
+    """Por versão, a 1ª linha GERAL de regras de validação (sem regra citada, com data de produção):
+    vale para as regras criadas nessa versão que não têm linha própria."""
+    out: dict[str, tuple[LinhaCronograma, DataNT]] = {}
+    for linha in cronograma:
+        if re.search(r"regras de valida[çc][ãa]o", linha.descricao, re.I) and not linha.regras:
+            d = _ultima_data(linha.producao)
+            if d is not None and not d.futura:
+                out.setdefault(linha.versao, (linha, d))
+    return out
+
+
 def linha_de_entrada(cronograma: list[LinhaCronograma]) -> tuple[LinhaCronograma, DataNT] | None:
     """Linha que dá a produção das regras não citadas (ex.: v1.30 'Entrada do schema, das RV…')."""
     for linha in cronograma:  # ordem do documento = ordem cronológica
@@ -245,6 +259,7 @@ def calcular(
         for cod in linha.regras:
             citacoes.setdefault(cod, []).append(linha)
     entrada = linha_de_entrada(cronograma)
+    gerais_por_versao = linhas_gerais_por_versao(cronograma)
     out: dict[str, VigenciaRegra] = {}
     for r in regras:
         codigo = r.codigo.split("~")[0]
@@ -286,6 +301,25 @@ def calcular(
                 desc = [v.__dict__ for v in candidatas]
             elif candidatas:
                 b, desc = candidatas[0], [v.__dict__ for v in candidatas[1:]]
+            elif (
+                entrada is not None
+                and desde is not None
+                and chave_versao(entrada[0].versao) < chave_versao(desde)
+                and desde in gerais_por_versao
+            ):
+                # linha geral de "regras de validação" da PRÓPRIA versão que criou a regra (NT
+                # 2025.002 v1.50, "Reformulação do layout da tributação monofásica…": 16/11/2026;
+                # especialista, 29/11/2026)
+                linha_g, d_g = gerais_por_versao[desde]
+                b = Vig(
+                    "definida",
+                    d_g.inicio,
+                    d_g.precisao,
+                    f"derivada: linha da v{linha_g.versao} ('{linha_g.descricao[:70]}')",
+                    f"regra criada na v{desde}, sem linha própria no cronograma: vale a linha "
+                    "geral "
+                    "de regras de validação da própria versão",
+                )
             elif (
                 entrada is not None
                 and desde is not None

@@ -77,7 +77,7 @@ Obrigatoriedade legal: 01/03/2027, pelo Ato Conjunto RFB/CGIBS nº 4/2026, art. 
 
 **Fonte: NT 2025.002 (mod 55) regra UB12-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66662] NT 2025.002 > regra UB12-10** — vigência [2026-10-30, ∞)
+> **[70709] NT 2025.002 > regra UB12-10** — vigência [2026-10-30, ∞)
 >
 > Regra UB12-10 (modelo 55/65) — Obrig. Não informado grupo de imposto IBS e CBS (grupo: det/imposto/IBSCBS) Exceção 1: Não se aplica à NFe de devolução de mercadorias (tag: finNFe = 4) ou NFe complementar (tag: finNFe = 2) que referencia NFe com data de emissão anterior a 2027. Nota: No caso de NF-e de Devolução de mercadorias (tag: finNFe = 4), a chave de acesso pode estar referenciada no cabeçalho (grupo: NFref, id: BA01) ou no item (grupo: DFeReferenciado, id: VC01). Exceção 2: Não se aplica caso informado campo cProdANP (id: LA02) e produto está presente na Tabela de Combustíveis Sujeitos à Tributação Monofásica (coluna cProdANP). Observação 1: implementação em homologação para NFe com data de emissão maior ou igual a 01/07/2026 e emitente com CRT 3=Regime Normal. Observação 2: implementação futura para produção. Observação 3: Tabela de Combustíveis Sujeitos à Tributação Monofásica publicada na aba “Documentos”, opção “Diversos” do Portal Nacional da Nota Fiscal Eletrônica. Nota: No caso de NF-e de Devolução de mercadorias (tag: finNFe = 4), a chave de acesso pode estar referenciada no cabeçalho (grupo: NFref, id: BA01) ou no item (grupo: DFeReferenciado, id: VC01). Mensagem 1115: Rejeição: Grupo IBSCBS não informado [nItem: 999]
 
@@ -110,7 +110,7 @@ Obrigatoriedade legal: 01/01/2027, pela redação original do Ato Conjunto RFB/C
 
 **Fonte: NT 2025.002 (mod 55) regra UB12-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66662] NT 2025.002 > regra UB12-10** — vigência [2026-10-30, ∞)
+> **[70709] NT 2025.002 > regra UB12-10** — vigência [2026-10-30, ∞)
 >
 > Regra UB12-10 (modelo 55/65) — Obrig. Não informado grupo de imposto IBS e CBS (grupo: det/imposto/IBSCBS) Exceção 1: Não se aplica à NFe de devolução de mercadorias (tag: finNFe = 4) ou NFe complementar (tag: finNFe = 2) que referencia NFe com data de emissão anterior a 2027. Nota: No caso de NF-e de Devolução de mercadorias (tag: finNFe = 4), a chave de acesso pode estar referenciada no cabeçalho (grupo: NFref, id: BA01) ou no item (grupo: DFeReferenciado, id: VC01). Exceção 2: Não se aplica caso informado campo cProdANP (id: LA02) e produto está presente na Tabela de Combustíveis Sujeitos à Tributação Monofásica (coluna cProdANP). Observação 1: implementação em homologação para NFe com data de emissão maior ou igual a 01/07/2026 e emitente com CRT 3=Regime Normal. Observação 2: implementação futura para produção. Observação 3: Tabela de Combustíveis Sujeitos à Tributação Monofásica publicada na aba “Documentos”, opção “Diversos” do Portal Nacional da Nota Fiscal Eletrônica. Nota: No caso de NF-e de Devolução de mercadorias (tag: finNFe = 4), a chave de acesso pode estar referenciada no cabeçalho (grupo: NFref, id: BA01) ou no item (grupo: DFeReferenciado, id: VC01). Mensagem 1115: Rejeição: Grupo IBSCBS não informado [nItem: 999]
 
@@ -556,7 +556,7 @@ Situação (`regra_vigencia`): 55/CRT 1: implementacao_futura; 55/CRT 2: impleme
 
 **Fonte: NT 2025.002 regra VB01-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66819] NT 2025.002 > regra VB01-10** — vigência [2026-10-30, ∞)
+> **[70866] NT 2025.002 > regra VB01-10** — vigência [2026-10-30, ∞)
 >
 > Regra VB01-10 (modelo 55/65) — Obrig. Se vItem informado: Se não é operação de Faturamento Direto para veículos novos (tpOp = nulo ou tpOp <> 2, id:J02): - Valor total do Item (vItem) deve ser igual ao somatório: (+) vProd (-) vDesc (-) vICMSDeson, se indDeduzDeson=1 (+) vICMSST (+) vICMSMonoReten (+) vFCPST (+) vFrete (+) vSeg (+) vOutro (+) vII (+) vIPI (+) vIPIDevol (+) vServ (+) vPIS (id: R06, campo: PISST/vPIS), se indSomaPISST=1 (+) vCofins (id: T06, campo: COFINSST/vCOFINS), se indSomaCOFINSST =1 (NT 2020.005) (+) vIBS (+) vCBS (+) vIS (+) vTotIBSMonoItem (+) vTotCBSMonoItem Exceção 1: Em 2025 e 2026 não somar vIBS, vCBS, vIS, vTotIBSMonoItem, vTotCBSMonoItem. Observação 1: Implementação Futura. Mensagem 1105: Rejeição: Valor total do Item (vItem) difere do somatório dos valores que o compõem [nItem: 999]
 
@@ -575,7 +575,7 @@ Não. A NT 2026.008 (histórico da v1.00: "Regras de validação removidas: UB16
 
 **Fonte: NT 2025.002 regra UB16-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66678] NT 2025.002 > regra UB16-10** — vigência [2026-10-30, ∞)
+> **[70725] NT 2025.002 > regra UB16-10** — vigência [2026-10-30, ∞)
 >
 > Regra UB16-10 (modelo 55/65) — Obrig. Valor da Base de cálculo do IBS e CBS (gIBSCBS/vBC) deve ser igual ao somatório de: (+) vProd (+) vServ (+) vFrete (+) vSeg (+) vOutro (+) vII (-) vDesc (-) vPIS (-) vCOFINS (-) vICMS (-) vICMSUFDest (-) vFCP (-) vFCPUFDest (-) vICMSMono (-) vISSQN (+) vIS Exceção 1: Não subtrair o valor do PIS por Substituição Tributária (PIST/vPIS) quando compor o valor total da NF-e (se indSomaPISST=1); Exceção 2: Não subtrair o valor do COFINS por Substituição Tributária (COFINSST/vCOFINS) quando compor o valor total da NF-e (se indSomaCOFINSST=1). Nota: Implementação Futura, aguardando orientação normativa. Mensagem 1104: Rejeição: Valor da Base de cálculo do IBS e CBS difere do somatório dos valores que a compõem [nItem: 999]
 
@@ -593,7 +593,7 @@ Não. O evento é da NF-e modelo 55 (descrição do evento na NT 2025.002, seç�
 
 **Fonte: NT 2025.002 regra 2P12-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66871] NT 2025.002 > regra 2P12-10** — vigência [2026-10-30, ∞)
+> **[70918] NT 2025.002 > regra 2P12-10** — vigência [2026-10-30, ∞)
 >
 > Regra 2P12-10 (modelo 55) — Obrig. Modelo DFe = 65-NFCe Mensagem 1049: Rejeição: Não é permitido o uso de Crédito Presumido na NFC-e modelo 65
 
@@ -601,7 +601,7 @@ Situação (`regra_vigencia`): 55/CRT 1: implementacao_futura; 55/CRT 2: impleme
 
 **Fonte: NT 2025.002 regra 2P21-10** (ok: 1 trecho(s), versão 1.53)
 
-> **[66873] NT 2025.002 > regra 2P21-10** — vigência [2026-10-30, ∞)
+> **[70920] NT 2025.002 > regra 2P21-10** — vigência [2026-10-30, ∞)
 >
 > Regra 2P21-10 (modelo 55) — Obrig. Se tpAutor=2-Empresa Destinatário: - CNPJ/CPF do Autor diverge do CNPJ/CPF do Destinatário da NF-e Mensagem 575: Rejeição: Autor do evento diverge do destinatário da NF-e
 

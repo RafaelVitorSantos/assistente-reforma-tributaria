@@ -17,6 +17,7 @@
 | GIF/vídeo de demonstração no README | Um fluxo curto: pergunta → resposta com chips de citação → painel lateral com o dispositivo e o histórico de versões → troca da data de referência mudando a resposta. |
 | Capturas de tela no README | Chat, painel lateral, explorador de fontes (com os revogados fora da busca padrão), diagnóstico de XML. |
 | Guia de primeira execução | `docker compose up` + `claude setup-token` + ingestão do corpus, em ordem e com tempo estimado. |
+| Comparação de embeddings BGE-M3 × Voyage | Aprovada em 29/11/2026 e adiada para esta fase. Vetores da Voyage em coluna ou tabela separada, medidos no eval de recuperação. Exige `VOYAGE_API_KEY` no `.env` (conferir a presença sem exibir o valor) e tem custo de API. |
 
 **Fora do escopo** (decisão de 28/11/2026, ADR 0009): demo pública, modo BYOK e limite de uso por IP.
 Sem demo pública, não há credencial de terceiros para proteger.
@@ -52,6 +53,4 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
 - ~~Modelo das regras de evento~~: pela descrição do evento (ADR 0012, item 3).
 - **Regras da NT 2026.002 não citadas no cronograma**: ficam `incerta` ("sem data na NT"). Muitas
   são regras antigas reescritas, com data de produção nas observações ("01/10/2025 em produção").
-- **Regras criadas depois da linha de entrada** (ADR 0012): 62 + 3 ficaram `incerta`. Decidir se as 49
-  da v1.50 (monofásica) recebem 16/11/2026 da linha geral da própria versão.
-
+- ~~Regras criadas depois da linha de entrada~~: decidido em 29/11/2026 (ADR 0012).

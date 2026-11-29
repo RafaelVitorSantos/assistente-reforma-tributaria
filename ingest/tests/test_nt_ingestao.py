@@ -231,12 +231,13 @@ def test_ingestao_de_versoes_com_vigencia_e_diferencas(banco_limpo: Engine, tmp_
 
 @pytest.mark.integracao
 def test_regra_removida_tem_vigencia_encerrada(banco_limpo: Engine, tmp_path: Path) -> None:
-    # recorte maior rotulado como versão antiga; o menor (sem as p. 39 e 41) como a nova
+    # recorte maior rotulado como versão antiga ("1.00": regras criadas na 1ª versão);
+    # o menor (sem as p. 39 e 41) como a nova
     ingerir_nt(
         banco_limpo,
         FONTE,
         [
-            _versao("nt2025002_v153_versao.pdf", "1.50", date(2026, 6, 3)),
+            _versao("nt2025002_v153_versao.pdf", "1.00", date(2026, 6, 3)),
             _versao("nt2025002_v152_versao.pdf", "1.52", date(2026, 10, 1)),
         ],
         dir_cache=tmp_path,
@@ -254,14 +255,14 @@ def test_regra_removida_tem_vigencia_encerrada(banco_limpo: Engine, tmp_path: Pa
         r = c.execute(
             text("""SELECT r.vigencia_fim, r.metadados->>'removida_em' AS em FROM regra_validacao r
             JOIN documento_fonte d ON d.id = r.nt_id
-            WHERE d.versao = '1.50' AND r.codigo = 'UB14-10'""")
+            WHERE d.versao = '1.00' AND r.codigo = 'UB14-10'""")
         ).one()
         # produção da v1.52 = maior data de produção das linhas da 1.52 no próprio cronograma
         assert (r.vigencia_fim, r.em) == (date(2026, 11, 3), "1.52")
         aberta = c.execute(
             text("""SELECT count(*) FROM regra_vigencia rv JOIN regra_validacao r
             ON r.id = rv.regra_validacao_id JOIN documento_fonte d ON d.id = r.nt_id
-            WHERE d.versao = '1.50' AND r.codigo = 'UB14-10' AND rv.situacao = 'definida'
+            WHERE d.versao = '1.00' AND r.codigo = 'UB14-10' AND rv.situacao = 'definida'
               AND rv.vigencia_fim IS NULL""")
         ).scalar()
         assert aberta == 0
@@ -572,3 +573,31 @@ def test_linha_de_entrada_nao_vale_para_regra_criada_depois() -> None:
     assert antiga["A-10"].producao_crt3.inicio == "2025-11-10"
     assert nova["N-10"].producao_crt3.situacao == "incerta"
     assert "criada/recriada na v1.50" in (nova["N-10"].producao_crt3.nota or "")
+
+
+def test_linha_geral_da_propria_versao_de_criacao() -> None:
+    # v1.30: linha de entrada (10/11/2025); v1.50: linha geral da monofásica (16/11/2026).
+    # Regra criada na v1.50 sem linha própria: vale a linha geral da v1.50.
+    def d(valor: str) -> DataNT:
+        return DataNT(valor, f"{valor[6:]}-{valor[3:5]}-{valor[:2]}", "dia")
+
+    cron = [
+        LinhaCronograma(
+            "1.30", "Entrada do schema, das Regras de Validação", [], [], [d("10/11/2025")], [], 3
+        ),
+        LinhaCronograma(
+            "1.50",
+            "Reformulação do layout da tributação monofásica de combustíveis e regras de validação",
+            [],
+            [],
+            [d("16/11/2026")],
+            [],
+            3,
+        ),
+    ]
+    hist = {"UB86-10": [("1.40", ()), ("1.50", (55, 65))]}
+    v = calcular([_regra("UB86-10")], cron, historia_modelos=hist)["UB86-10"]
+    assert (v.producao_crt3.inicio, v.producao_crt3.fonte[:24]) == (
+        "2026-11-16",
+        "derivada: linha da v1.50",
+    )
