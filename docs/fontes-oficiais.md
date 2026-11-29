@@ -89,8 +89,12 @@ substitui a versão anterior da mesma NT:
   - O **Ato Conjunto nº 7/2026** (DOU 13/11/2026) reescreveu o § 1º. Antes, para o Simples, todos os
     documentos começavam em 01/01/2027. Agora: 01/01/2027 só para as hipóteses de NFS-e do inciso III,
     "d" a "h", e **01/03/2027 para as "demais hipóteses"**.
-  - **A ser confirmado pelo especialista:** a leitura de que NF-e/NFC-e do Simples estão nas "demais
-    hipóteses" (portanto 01/03/2027) é interpretação.
+  - NF-e/NFC-e do Simples estão nas "demais hipóteses" (§ 1º, II): **01/03/2027**. Confirmado pelo
+    especialista em 28/11/2026.
+  - Textos oficiais (PDF no site do CGIBS, página "Atos Conjuntos"):
+    [AC 4/2026](https://www.cgibs.gov.br/upload/arquivos/202607/31091735-20260730-16h30-ato-conjunto-rfb-cgibs-na-c2-ba-4-260731-090909.pdf),
+    [AC 7/2026](https://www.cgibs.gov.br/upload/arquivos/202611/13061456-ato-conjunto-7-rfb-cgibs-alteracao-ato-4.pdf).
+    Ingestão: `python -m chatrt_ingest ingerir-atos` (ADR 0011).
 - **NFCom:** a obrigatoriedade é em **01/10/2026** (mesmo Ato Conjunto 4/2026).
 - A "NT 2026.002 v1.00, homologação 01/07/2026 e produção 03/08/2026, obrigatoriedade dos campos da RTC",
   citada por terceiros, é da **NF3-e (modelo 66)**, e não da NF-e nem da NFCom.

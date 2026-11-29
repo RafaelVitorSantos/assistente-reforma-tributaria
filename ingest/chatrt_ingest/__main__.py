@@ -21,14 +21,15 @@ from app.config import get_settings
 from app.db import url_sync
 from app.embeddings import criar_provider
 from app.logging_config import configurar_logging
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, text
 
+from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
 from chatrt_ingest.embutir import embutir_pendentes
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
 from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
 from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
-from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, ingerir_nt
-from chatrt_ingest.nt.relatorio import relatorio_diferencas
+from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, ingerir_nt, processar_pdf
+from chatrt_ingest.nt.relatorio import relatorio_diferencas, relatorio_grupo_ibscbs
 from chatrt_ingest.parsers import parse_planalto
 from chatrt_ingest.pipeline import ingerir_lei
 from chatrt_ingest.vigencia.rascunho import gerar_rascunho
@@ -136,6 +137,46 @@ def cmd_relatorio_nt(args: argparse.Namespace) -> None:
     print(f"relatório gravado em {destino}")
 
 
+def cmd_relatorio_ibscbs(args: argparse.Namespace) -> None:
+    fonte = FONTES_NT[args.nt]
+    pdf = DIR_BRUTO / "portal_nfe" / f"nt{fonte.numero}_v{args.versao}.pdf"
+    regras, _cron, leiaute = processar_pdf(pdf.read_bytes())
+    with _engine().connect() as conn:
+        anteriores = set(
+            conn.execute(
+                text("""SELECT DISTINCT r.codigo FROM regra_vigencia rv
+                JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+                JOIN documento_fonte d ON d.id = r.nt_id
+                WHERE d.identificador = :i AND d.escopo = :e AND d.versao = :v
+                  AND rv.crt = 4 AND rv.situacao = 'nao_aplicavel'
+                  AND rv.fonte LIKE 'nt:2026.005%'"""),
+                {"i": fonte.identificador, "e": fonte.escopo, "v": args.versao},
+            ).scalars()
+        )
+    md = relatorio_grupo_ibscbs(
+        fonte.numero, args.versao, regras, leiaute, anteriores if args.com_base else None
+    )
+    destino = Path("docs/relatorios") / f"nt-{fonte.numero}-{fonte.escopo}-grupo-ibscbs.md"
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    destino.write_text(md, encoding="utf-8")
+    print(f"relatório gravado em {destino}")
+
+
+def cmd_ingerir_atos(args: argparse.Namespace) -> None:
+    conteudos = {}
+    for f in CATALOGO_ATOS:
+        destino = DIR_BRUTO / "atos" / f.arquivo
+        if not destino.exists():
+            destino.parent.mkdir(parents=True, exist_ok=True)
+            destino.write_bytes(baixar(f.url))
+        conteudos[f.sigla] = destino.read_bytes()
+    r = ingerir_atos(_engine(), conteudos, forcar=args.forcar)
+    if r.pulado:
+        print("atos já ingeridos com o mesmo conteúdo (use --forcar para regravar)")
+    else:
+        print(f"atos: {r.documentos} | trechos {r.trechos} | obrigatoriedades {r.obrigatoriedades}")
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -157,6 +198,16 @@ def main(argv: list[str] | None = None) -> None:
     nt.add_argument("--nt", action="append", choices=sorted(FONTES_NT))
     rel = sub.add_parser("relatorio-nt", help="relatório de diferenças por versão (Markdown)")
     rel.add_argument("--nt", default="2025.002", choices=sorted(FONTES_NT))
+    ib = sub.add_parser("relatorio-ibscbs", help="grupo IBSCBS: heurística × leiaute (Markdown)")
+    ib.add_argument("--nt", default="2025.002", choices=sorted(FONTES_NT))
+    ib.add_argument("--versao", required=True)
+    ib.add_argument(
+        "--com-base", action="store_true", help="compara com o CRT 4 gravado na base (antes)"
+    )
+    at = sub.add_parser(
+        "ingerir-atos", help="Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade"
+    )
+    at.add_argument("--forcar", action="store_true")
     c = sub.add_parser("corpus", help="ingere o corpus inicial e embute")
     c.add_argument("--lote", type=int, default=256)
     args = p.parse_args(argv)
@@ -170,6 +221,10 @@ def main(argv: list[str] | None = None) -> None:
         cmd_ingerir_nt(args)
     elif args.cmd == "relatorio-nt":
         cmd_relatorio_nt(args)
+    elif args.cmd == "relatorio-ibscbs":
+        cmd_relatorio_ibscbs(args)
+    elif args.cmd == "ingerir-atos":
+        cmd_ingerir_atos(args)
     else:
         cmd_ingerir(argparse.Namespace(fonte=None, arquivo=None))
         cmd_embutir(args)
