@@ -25,8 +25,12 @@ _RX_CODIGO = re.compile(
     r"^[0-9A-Z]{1,4}\d{0,3}[a-z]?-\d{2,3}$"
 )  # UB12-10, VC02-50, 3BA02-50, B25d-10
 _CABECALHO = ["campo", "modelo", "regra de validação", "aplic.", "msg", "descrição erro"]
+# Variações entre NTs: "#" no lugar de "Campo", "Aplic" sem ponto, coluna "Efeito" (ignorada: o
+# efeito sai da descrição do erro).
+_SINONIMOS = {"campo": {"campo", "#"}, "aplic.": {"aplic.", "aplic"}}
 _RX_TITULO = re.compile(
-    r"Nota\s+T[ée]cnica\s+(\d{4}\.\d{3})(?:\s*-\s*[A-Z]+)?\s*[-–]\s*Vers[ãa]o\s+(\d+\.\d+\w?)", re.I
+    r"Nota\s+T[ée]cnica\s+(\d{4}\.\d{3})(?:\s*-\s*[A-Z]+)?\s*[-–]?\s*Vers[ãa]o\s+(\d+\.\d+\w?)",
+    re.I,
 )
 
 
@@ -121,15 +125,68 @@ def _mapa_por_cabecalho(linha: list[str]) -> list[tuple[int, int]] | None:
 
     Linhas verticais extras no PDF criam colunas vazias (a v1.52 sai com 10 colunas em vez de 6).
     """
-    rotulos = [x.lower() for x in linha]
-    try:
-        inicios = [rotulos.index(r) for r in _CABECALHO]
-    except ValueError:
-        return None
+    rotulos = [x.lower().strip() for x in linha]
+    inicios: list[int] = []
+    for r in _CABECALHO:
+        alvo = _SINONIMOS.get(r, {r})
+        i = next((k for k, x in enumerate(rotulos) if x in alvo), None)
+        if i is None:
+            return None
+        inicios.append(i)
     if inicios != sorted(inicios):
         return None
+    # a 1ª coluna começa no índice 0: o código às vezes cai na coluna sem título à esquerda do "#"
+    inicios[0] = 0
     fins = [*inicios[1:], len(linha)]
+    efeito = next((k for k, x in enumerate(rotulos) if x == "efeito"), None)
+    if efeito is not None:  # coluna "Efeito" entre "Msg" e "Descrição Erro": fica de fora
+        fins[4] = min(fins[4], efeito)
     return list(zip(inicios, fins, strict=True))
+
+
+def _limites_por_cabecalho(
+    celulas: list[Any], rotulos: list[str]
+) -> list[tuple[int | None, float]] | None:
+    """Colunas pela GEOMETRIA: x inicial de cada rótulo do cabeçalho. Cabeçalhos com células
+    mescladas deslocam o índice das colunas em relação às linhas de dados (NT 2026.002), mas não
+    a posição x. Saída: (índice na lista de 6 colunas | None para "Efeito", x0)."""
+    alvos = [_SINONIMOS.get(r, {r}) for r in _CABECALHO]
+    out: list[tuple[int | None, float]] = []
+    for cel, rot in zip(celulas, rotulos, strict=False):
+        r = rot.lower().strip()
+        if not cel or not r:
+            continue
+        k = next((i for i, a in enumerate(alvos) if r in a), None)
+        if k is not None or r == "efeito":
+            out.append((k, float(cel[0])))
+    # "Modelo" é opcional: as tabelas de regras de EVENTO não têm a coluna (regra fica sem modelo e
+    # as linhas de vigência ficam "incerta")
+    achadas = sorted(k for k, _ in out if k is not None)
+    if achadas not in (list(range(len(_CABECALHO))), [0, 2, 3, 4, 5]):
+        return None
+    return sorted(out, key=lambda x: x[1])
+
+
+def _aplicar_limites(
+    celulas: list[Any], linha: list[str], limites: list[tuple[int | None, float]]
+) -> list[str]:
+    saida: list[list[str]] = [[] for _ in _CABECALHO]
+    for cel, txt in zip(celulas, linha, strict=False):
+        if not cel or not txt:
+            continue
+        # Célula de uma coluna: vale o CENTRO. Célula que atravessa 2+ divisas (linha de seção
+        # "*** Tributação Monofásica…", largura total): vale a borda ESQUERDA, que cai na coluna do
+        # código, e a linha não vira texto da regra anterior.
+        divisas = sum(1 for _k, x0 in limites[1:] if cel[0] + 6 < x0 < cel[2] - 6)
+        ref = cel[0] + 6 if divisas >= 2 else (cel[0] + cel[2]) / 2
+        coluna = limites[0][0]
+        for k, x0 in limites:
+            if ref >= x0:
+                coluna = k
+        if coluna is None or (coluna == 0 and txt in saida[0]):  # código repetido em 2 células
+            continue
+        saida[coluna].append(txt)
+    return [" ".join(x).strip() for x in saida]
 
 
 def _aplicar_mapa(linha: list[str], mapa: list[tuple[int, int]]) -> list[str]:
@@ -305,7 +362,15 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
     return linhas
 
 
+# Muda quando a extração muda: entra na chave do cache de parsing (pipeline_nt).
+PARSER_VERSAO = "2026-11-28.3"
+
+
 def extrair_regras(conteudo: bytes) -> NTParseada:
+    """Regras de validação. Linhas de regra e notas são processadas na ORDEM VERTICAL da página:
+    uma nota (tabela de uma coluna que o detector separou) só vai para a regra em cuja faixa está e
+    só se estiver dentro da coluna "Regra de Validação". Notas de seção (largura total) não grudam
+    na última regra."""
     regras: list[RegraNT] = []
     avisos: list[str] = []
     numero = versao = None
@@ -313,6 +378,8 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
     vistos: set[str] = set()
     mapa: list[tuple[int, int]] | None = None  # colunas da última tabela de regras vista
     largura_mapa = 0
+    col_regra: tuple[float, float] | None = None  # faixa x da coluna "Regra de Validação"
+    limites: list[tuple[int | None, float]] | None = None  # (coluna de saída, x inicial do rótulo)
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         for n, pagina in enumerate(pdf.pages, start=1):
             limpa = pagina_sem_riscado(pagina)
@@ -320,29 +387,65 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                 m = _RX_TITULO.search(_limpa(limpa.extract_text() or ""))
                 if m:
                     numero, versao = m.group(1), m.group(2)
-            for bruta in limpa.extract_tables():
+            eventos: list[tuple[float, str, Any]] = []  # (topo, tipo, dados)
+            for t in limpa.find_tables():
+                bruta = t.extract()
                 if not bruta:
                     continue
                 tabela = [[_limpa(x) for x in linha] for linha in bruta]
                 largura = max(len(linha) for linha in tabela)
-                if len(_sem_colunas_vazias(tabela)[0]) == 1:  # nota separada da célula da regra
-                    if atual is not None:
-                        nota = " ".join(x for linha in tabela for x in linha if x)
-                        atual.texto = _junta(atual.texto, nota)
-                        atual.pagina_fim = n
+                if len(_sem_colunas_vazias(tabela)[0]) == 1:
+                    nota = " ".join(x for linha in tabela for x in linha if x)
+                    eventos.append((t.bbox[1], "nota", (t.bbox, nota)))
                     continue
                 novo = _mapa_por_cabecalho(tabela[0])
+                if novo is None and _limites_por_cabecalho(t.rows[0].cells, tabela[0]):
+                    novo = [(0, 0)] * len(_CABECALHO)  # só geometria (cabeçalho sem "Modelo")
+                inicio = 0
                 if novo is not None:
-                    mapa, largura_mapa = novo, largura
-                    linhas = [_aplicar_mapa(linha, mapa) for linha in tabela[1:]]
+                    mapa, largura_mapa, inicio = novo, largura, 1
+                    limites = _limites_por_cabecalho(t.rows[0].cells, tabela[0])
+                    if limites:  # coluna da regra: do rótulo "Regra de Validação" ao seguinte
+                        i_r = next(i for i, (k, _x) in enumerate(limites) if k == 2)
+                        fim_r = limites[i_r + 1][1] if i_r + 1 < len(limites) else t.bbox[2]
+                        col_regra = (limites[i_r][1], fim_r)
+                    else:
+                        a, b = mapa[2]
+                        celulas = [c for c in t.rows[0].cells[a:b] if c]
+                        if celulas:
+                            col_regra = (min(c[0] for c in celulas), max(c[2] for c in celulas))
                 elif mapa is not None and largura == largura_mapa:
-                    linhas = [_aplicar_mapa(linha, mapa) for linha in tabela]  # continuação
-                elif len((compacta := _sem_colunas_vazias(tabela))[0]) == 6:
-                    linhas = compacta
-                else:
-                    atual = None  # outra tabela (leiaute, cronograma…): encerra a regra corrente
+                    pass  # continuação com o mesmo leiaute de colunas
+                elif len(_sem_colunas_vazias(tabela)[0]) == 6:
+                    compacta = _sem_colunas_vazias(tabela)
+                    for i, linha in enumerate(compacta):
+                        eventos.append((t.rows[i].bbox[1], "linha", linha))
                     continue
-                for c in linhas:
+                else:
+                    eventos.append((t.bbox[1], "outra", None))
+                    continue
+                if mapa is None:
+                    continue
+                for i in range(inicio, len(tabela)):
+                    linha_m = (
+                        _aplicar_limites(t.rows[i].cells, tabela[i], limites)
+                        if limites
+                        else _aplicar_mapa(tabela[i], mapa)
+                    )
+                    eventos.append((t.rows[i].bbox[1], "linha", linha_m))
+            for _topo, tipo, dados in sorted(eventos, key=lambda e: e[0]):
+                if tipo == "outra":
+                    atual = None  # leiaute, cronograma…: encerra a regra corrente
+                elif tipo == "nota":
+                    bbox, nota = dados
+                    dentro = col_regra is not None and (
+                        bbox[0] >= col_regra[0] - 8 and bbox[2] <= col_regra[1] + 8
+                    )
+                    if atual is not None and dentro:
+                        atual.texto = _junta(atual.texto, nota)
+                        atual.pagina_fim = n
+                else:
+                    c = dados
                     if len(c) != 6:
                         continue
                     if _RX_CODIGO.match(c[0]):
@@ -368,10 +471,108 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                         )
                         regras.append(atual)
                     elif atual is not None and not c[0]:
-                        # continuação (inclusive da página anterior)
                         atual.texto = _junta(atual.texto, c[2])
                         atual.aplicacao = atual.aplicacao or c[3]
                         atual.msg = atual.msg or c[4]
                         atual.descricao_erro = _junta(atual.descricao_erro, c[5])
                         atual.pagina_fim = n
     return NTParseada(numero, versao, regras, avisos)
+
+
+# ---------------------------------------------------------------------------------------------
+# leiaute (campo -> pai -> XPath)
+
+_CAB_LEIAUTE = [
+    "#",
+    "id",
+    "campo",
+    "descrição",
+    "ele",
+    "pai",
+    "tipo",
+    "ocor.",
+    "tam.",
+    "observação",
+]
+# Grupos do leiaute geral da NF-e (MOC) que as NTs usam como pai sem redefinir.
+RAIZES_MOC = {
+    "A01": "NFe/infNFe",
+    "B01": "NFe/infNFe/ide",
+    "BA01": "NFe/infNFe/ide/NFref",
+    "C01": "NFe/infNFe/emit",
+    "E01": "NFe/infNFe/dest",
+    "H01": "NFe/infNFe/det",
+    "I01": "NFe/infNFe/det/prod",
+    "M01": "NFe/infNFe/det/imposto",
+    "W01": "NFe/infNFe/total",
+    "W02": "NFe/infNFe/total/ICMSTot",
+    "X01": "NFe/infNFe/transp",
+    "YA01": "NFe/infNFe/pag",
+    "Z01": "NFe/infNFe/infAdic",
+}
+
+
+@dataclass
+class CampoNT:
+    numero: str  # "324.70"
+    id: str  # "UB70"
+    campo: str  # tag XML: "cClassTribReg"
+    descricao: str
+    elemento: str  # E | G | CG | CE…
+    pai: str  # ID do pai
+    tipo: str
+    ocorrencia: str
+    tamanho: str
+    observacao: str
+    pagina: int
+    xpath: str | None = None  # "/NFe/infNFe/det/imposto/IBSCBS/…" (None se a raiz é desconhecida)
+
+
+def extrair_leiaute(conteudo: bytes) -> list[CampoNT]:
+    campos: list[CampoNT] = []
+    atual: CampoNT | None = None
+    with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+        for n, pagina in enumerate(pdf.pages, start=1):
+            for bruta in pagina_sem_riscado(pagina).extract_tables():
+                if not bruta:
+                    continue
+                tabela = [[_limpa(x) for x in linha] for linha in bruta]
+                if [x.lower() for x in tabela[0]][:10] != _CAB_LEIAUTE:
+                    continue
+                for c in tabela[1:]:
+                    if len(c) < 10:
+                        continue
+                    if c[1] == "...":  # linha de reticências: campos omitidos do MOC
+                        atual = None
+                        continue
+                    if c[1] and c[2]:
+                        atual = CampoNT(
+                            c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], n
+                        )
+                        campos.append(atual)
+                    elif atual is not None:  # continuação da descrição/observação
+                        atual.descricao = _junta(atual.descricao, c[3])
+                        atual.observacao = _junta(atual.observacao, c[9])
+    por_id = {campo.id: campo for campo in campos}
+    for campo in campos:
+        campo.xpath = _xpath(campo, por_id)
+    return campos
+
+
+def _xpath(c: CampoNT, por_id: dict[str, CampoNT]) -> str | None:
+    if c.campo == "-x-":
+        return None  # marcador de escolha: não é elemento XML
+    partes = [c.campo]
+    # "-x-" marca escolha/sequência no leiaute: não é elemento XML
+    pai, vistos = c.pai, {c.id}
+    while pai and pai not in vistos:
+        vistos.add(pai)
+        if pai in por_id:
+            if por_id[pai].campo != "-x-":
+                partes.append(por_id[pai].campo)
+            pai = por_id[pai].pai
+        elif pai in RAIZES_MOC:
+            return "/" + RAIZES_MOC[pai] + "/" + "/".join(reversed(partes))
+        else:
+            return None
+    return None

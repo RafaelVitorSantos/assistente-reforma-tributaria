@@ -148,10 +148,27 @@ def linha_de_entrada(cronograma: list[LinhaCronograma]) -> tuple[LinhaCronograma
     return None
 
 
-def grupo_ibscbs(regra: RegraNT) -> bool:
-    """Heurística documentada: campos do grupo IBSCBS (UB12 em diante) ou texto que cita o grupo."""
+XPATH_IBSCBS = "/NFe/infNFe/det/imposto/IBSCBS"
+
+
+def campo_da_regra(regra: RegraNT) -> str:
+    """'UB12-10' -> 'UB12' (o código da regra é ID do campo + sequência)."""
+    return regra.codigo.split("~")[0].rsplit("-", 1)[0]
+
+
+def grupo_ibscbs_heuristica(regra: RegraNT) -> bool:
+    """Heurística ANTIGA (mantida só para o relatório de comparação): UB12+ ou texto cita IBSCBS."""
     m = re.match(r"UB(\d+)", regra.codigo)
     return bool(m and int(m.group(1)) >= 12) or "IBSCBS" in regra.texto
+
+
+def grupo_ibscbs(regra: RegraNT, xpaths: dict[str, str | None]) -> bool | None:
+    """Pelo LEIAUTE da NT: o campo da regra está em det/imposto/IBSCBS? None = campo fora do leiaute
+    da NT (campo do MOC geral, que não pertence ao grupo IBSCBS criado pela RTC)."""
+    xp = xpaths.get(campo_da_regra(regra))
+    if xp is None:
+        return None if campo_da_regra(regra) not in xpaths else False
+    return xp == XPATH_IBSCBS or xp.startswith(XPATH_IBSCBS + "/")
 
 
 def calcular(
@@ -160,6 +177,7 @@ def calcular(
     *,
     crts_definidos_pela_nt: frozenset[int] = frozenset({3}),
     nt_mei_sem_ibscbs: bool = False,
+    xpaths: dict[str, str | None] | None = None,
 ) -> dict[str, VigenciaRegra]:
     """`crts_definidos_pela_nt`: CRTs cuja data a própria NT dá (NT 2025.002: só o 3; NT 2026.005,
     específica do Simples: 1, 2 e 3). `nt_mei_sem_ibscbs`: a NT 2026.005 já foi ingerida."""
@@ -214,11 +232,11 @@ def calcular(
                     v = Vig("incerta", fonte="modelo", nota="modelo não identificado no PDF")
                 elif crt in obs.producao:
                     v = _com_ano(obs.ano_minimo, obs.producao[crt])
-                elif crt == 4 and nt_mei_sem_ibscbs and grupo_ibscbs(r):
+                elif crt == 4 and nt_mei_sem_ibscbs and grupo_ibscbs(r, xpaths or {}):
                     v = Vig(
                         "nao_aplicavel",
                         fonte=FONTE_IBSCBS,
-                        nota="regra do grupo IBSCBS (heurística: UB12+ ou texto cita IBSCBS)",
+                        nota=f"campo {campo_da_regra(r)} em {XPATH_IBSCBS} (leiaute da NT)",
                     )
                 elif crt in crts_definidos_pela_nt:
                     v = _com_ano(obs.ano_minimo, base)

@@ -8,7 +8,14 @@ from sqlalchemy import Engine, text
 
 from chatrt_ingest.fontes.portal_nfe import chave_versao, interpretar_lista
 from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, diferencas, ingerir_nt
-from chatrt_ingest.nt.vigencia_nt import NOTA_ATE, NOTA_DERIVADA, calcular
+from chatrt_ingest.nt.vigencia_nt import (
+    NOTA_ATE,
+    NOTA_DERIVADA,
+    XPATH_IBSCBS,
+    calcular,
+    grupo_ibscbs,
+    grupo_ibscbs_heuristica,
+)
 from chatrt_ingest.parsers.nt_pdf import DataNT, LinhaCronograma, RegraNT
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -87,21 +94,43 @@ def test_precedencia_observacao_linha_recente_e_derivada() -> None:
     assert v["VC02-50"].producao_crt3.nota == NOTA_ATE
 
 
+XPATHS = {
+    "UB13": XPATH_IBSCBS + "/CST",
+    "B10a": "/NFe/infNFe/ide/dPrevEntrega",
+    "UB112": "/NFe/infNFe/total/IBSCBSTot",
+}
+
+
 def test_crt_padroes_e_mei_sem_ibscbs() -> None:
     regras = [_regra("UB13-10", "Grupo IBSCBS..."), _regra("B10a-10")]
-    sem_2026005 = calcular(regras, CRONO)
+    sem_2026005 = calcular(regras, CRONO, xpaths=XPATHS)
     assert sem_2026005["UB13-10"].por_crt_modelo[(4, 55)].situacao == "implementacao_futura"
-    com_2026005 = calcular(regras, CRONO, nt_mei_sem_ibscbs=True)
+    com_2026005 = calcular(regras, CRONO, nt_mei_sem_ibscbs=True, xpaths=XPATHS)
     assert com_2026005["UB13-10"].por_crt_modelo[(4, 55)].situacao == "nao_aplicavel"
+    assert "UB13" in (com_2026005["UB13-10"].por_crt_modelo[(4, 55)].nota or "")
     assert (
         com_2026005["B10a-10"].por_crt_modelo[(4, 55)].situacao == "implementacao_futura"
     )  # fora do grupo
     for crt in (1, 2):
         assert com_2026005["UB13-10"].por_crt_modelo[(crt, 65)].situacao == "implementacao_futura"
     assert com_2026005["UB13-10"].por_crt_modelo[(3, 65)].inicio == "2025-11-10"
+    # sem leiaute, nada é presumido do grupo IBSCBS
+    assert (
+        calcular(regras, CRONO, nt_mei_sem_ibscbs=True)["UB13-10"].por_crt_modelo[(4, 55)].situacao
+        == "implementacao_futura"
+    )
     # NT específica do Simples (2026.005) define CRT 1 e 2 com a mesma data do 3
     simples = calcular([_regra("W1-10")], CRONO, crts_definidos_pela_nt=frozenset({1, 2, 3}))
     assert simples["W1-10"].por_crt_modelo[(1, 55)].inicio == "2025-11-10"
+
+
+def test_grupo_ibscbs_vem_do_leiaute_e_nao_do_codigo() -> None:
+    # UB112 >= UB12 e cita IBSCBS: a heurística antiga dizia "grupo IBSCBS"; o leiaute diz total
+    r = _regra("UB112-10", "Total do IBSCBS ...")
+    assert grupo_ibscbs_heuristica(r) is True
+    assert grupo_ibscbs(r, XPATHS) is False
+    assert grupo_ibscbs(_regra("UB13-10"), XPATHS) is True
+    assert grupo_ibscbs(_regra("ZZ1-10"), XPATHS) is None  # campo fora do leiaute da NT
 
 
 def test_observacao_por_crt_e_modelo_nao_aplicavel() -> None:
@@ -236,3 +265,55 @@ def test_regra_removida_tem_vigencia_encerrada(banco_limpo: Engine, tmp_path: Pa
               AND rv.vigencia_fim IS NULL""")
         ).scalar()
         assert aberta == 0
+
+
+@pytest.mark.integracao
+def test_regra_removida_antes_de_produzir_efeitos(banco_limpo: Engine, tmp_path: Path) -> None:
+    # A versão "1.99" não tem linha própria no cronograma: produção = publicação (01/01/2026).
+    # UB13-30 (produção prevista 05/10/2026) sai antes de produzir efeitos; UB14-10 (10/11/2025)
+    # produziu e é encerrada.
+    r = ingerir_nt(
+        banco_limpo,
+        FONTE,
+        [
+            _versao("nt2025002_v153_versao.pdf", "1.00", date(2025, 9, 1)),
+            _versao("nt2025002_v152_versao.pdf", "1.99", date(2026, 1, 1)),
+        ],
+        dir_cache=tmp_path,
+    )
+    assert any("sem_efeitos" in a for a in r.avisos)
+    with banco_limpo.connect() as c:
+        linhas = c.execute(
+            text("""SELECT rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.nota, rv.trecho_id
+            FROM regra_vigencia rv JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.00' AND r.codigo = 'UB13-30' AND rv.crt = 3""")
+        ).all()
+        assert {x.situacao for x in linhas} == {"sem_efeitos"}
+        assert all(x.vigencia_inicio is None and x.trecho_id is None for x in linhas)
+        assert "produção prevista 2026-10-05" in linhas[0].nota
+        regra = c.execute(
+            text("""SELECT r.trecho_id, r.vigencia_inicio, r.metadados->'sem_efeitos' AS se
+            FROM regra_validacao r JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.00' AND r.codigo = 'UB13-30'""")
+        ).one()
+        # sem trecho com vigência: o texto fica em metadados (mesmo tratamento do art. 544)
+        assert regra.trecho_id is None and regra.vigencia_inicio is None
+        assert regra.se["removida_em"] == "1.99"
+        assert regra.se["producao_prevista"] == "2026-10-05"
+        assert "UB13-30" in regra.se["texto"]
+        assert (
+            c.execute(
+                text("""SELECT count(*) FROM trecho t JOIN documento_fonte d
+                ON d.id = t.documento_id WHERE d.versao = '1.00'
+                AND t.chave_dispositivo = 'regra:UB13-30'""")
+            ).scalar()
+            == 0
+        )
+        encerrada = c.execute(
+            text("""SELECT rv.situacao, rv.vigencia_fim FROM regra_vigencia rv
+            JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.versao = '1.00' AND r.codigo = 'UB14-10' AND rv.crt = 3 AND rv.modelo = 55""")
+        ).one()
+        assert (encerrada.situacao, encerrada.vigencia_fim) == ("definida", date(2026, 1, 1))

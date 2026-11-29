@@ -10,6 +10,7 @@ from chatrt_ingest.parsers.nt_pdf import (
     LinhaCronograma,
     NTParseada,
     extrair_cronograma,
+    extrair_leiaute,
     extrair_regras,
     pagina_sem_riscado,
 )
@@ -118,3 +119,41 @@ def test_cronograma_data_riscada_fica_separada(cronograma: list[LinhaCronograma]
     aplicacao = _linha(cronograma, "1.01", "Aplicação das Regras de Validação")
     assert aplicacao.producao == []
     assert aplicacao.producao_riscada == ["01/2026"]  # removida (vermelho riscado) na v1.53
+
+
+# ---- leiaute ----
+
+
+def test_leiaute_xpath_pela_cadeia_de_pais() -> None:
+    campos = {
+        c.id: c for c in extrair_leiaute((FIXTURES / "nt2025002_v153_leiaute.pdf").read_bytes())
+    }
+    assert campos["UB12"].xpath == "/NFe/infNFe/det/imposto/IBSCBS"
+    assert campos["UB13"].xpath == "/NFe/infNFe/det/imposto/IBSCBS/CST"
+    assert campos["UB13"].pai == "UB12"
+    # "-x-" (escolha) não é elemento: some do caminho e não tem XPath próprio
+    assert campos["UB05"].xpath == "/NFe/infNFe/det/imposto/IS/vBCIS"
+    assert campos["UB04"].xpath is None
+    # pai do MOC geral (I01 = prod) resolvido pela tabela de raízes
+    assert campos["I17c"].xpath == "/NFe/infNFe/det/prod/indBemMovelUsado"
+    assert "..." not in campos
+
+
+# ---- colunas pela geometria ----
+
+
+def test_cabecalho_com_cerquilha_e_coluna_efeito() -> None:
+    # NT 2026.002: "#" no lugar de "Campo", coluna "Efeito", cabeçalho mesclado que desloca o índice
+    nt = extrair_regras((FIXTURES / "nt2026002_v111_regras.pdf").read_bytes())
+    r = {x.codigo: x for x in nt.regras}
+    assert (r["B09-20"].modelos, r["B09-20"].aplicacao, r["B09-20"].msg) == ((55,), "Obrig.", "228")
+    assert r["B09-20"].descricao_erro.startswith("Rejeição:")
+    assert r["5E17-65"].efeito == "alerta"  # "Efeito" fica de fora; o efeito sai da descrição
+
+
+def test_tabela_de_regras_de_evento_sem_coluna_modelo() -> None:
+    nt = extrair_regras((FIXTURES / "nt2025002_v153_eventos.pdf").read_bytes())
+    r = {x.codigo: x for x in nt.regras}
+    assert r["2P21-10"].modelos == ()  # sem coluna Modelo: vigência "incerta" por modelo
+    assert r["2P21-10"].texto.startswith("Se tpAutor=2-Empresa Destinatário")
+    assert (r["2P21-10"].aplicacao, r["2P21-10"].msg) == ("Obrig.", "575")

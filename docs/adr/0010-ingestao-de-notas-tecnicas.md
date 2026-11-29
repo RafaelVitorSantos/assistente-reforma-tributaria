@@ -1,6 +1,6 @@
 # ADR 0010 — Ingestão de Notas Técnicas (todas as versões)
 
-- **Status:** aceito (o item 4 aguarda confirmação do especialista)
+- **Status:** aceito (item 4 confirmado pelo especialista em 28/11/2026)
 - **Data:** 2026-11-28
 - **Relacionados:** ADR 0006 (vigência por CRT × modelo), `docs/fontes-oficiais.md`
 
@@ -18,14 +18,52 @@
 4. **Vigência do TRECHO** (o texto da regra como a NT o escrevia): `[publicação de vN, publicação de
    vN+1)`. É **diferente** da vigência técnica da regra, que fica em `regra_vigencia` e usa a data de
    produção. Motivo: o trecho responde "o que a NT dizia nessa data"; a produção responde "quando a
-   SEFAZ passou a aplicar". As duas aparecem no chat. *(A confirmar pelo especialista.)*
+   SEFAZ passou a aplicar". **Confirmado em 28/11/2026.** O filtro padrão da busca usa a janela do
+   trecho. Toda resposta que citar uma regra de NT mostra, ao lado da citação, a situação da
+   `regra_vigencia` para o CRT × modelo em questão (definida desde DD/MM/AAAA / implementação futura /
+   não aplicável / incerta / sem efeitos). Assim "a regra existe no texto" não é lido como "a regra
+   está rejeitando". Sem CRT ou modelo na pergunta, a resposta mostra as situações distintas ou
+   pergunta.
 5. **Data de produção de uma versão:** a maior data de produção das linhas **dessa versão** no próprio
    cronograma. Sem nenhuma, a data de publicação, com nota em `metadados.producao_fonte`. É a data usada
    para encerrar as regras que a versão removeu.
 6. **Diferenças:** `nt_diferenca` registra, para cada versão, as regras criadas, alteradas (texto,
    mensagem ou modelos) e removidas. Relatório:
    `python -m chatrt_ingest relatorio-nt` → `docs/relatorios/nt-<número>-<escopo>-diferencas.md`.
-7. **Heurística do grupo IBSCBS** (para o CRT 4 `nao_aplicavel`): o código começa em `UB12` ou acima, ou o
-   texto da regra cita "IBSCBS". Fica registrada na nota de cada linha de vigência.
-8. **Cache de parsing** por hash do PDF (`data/cache/nt/`), porque cada versão leva cerca de 40 s de
-   pdfplumber. Os PDFs baixados ficam em `data/raw/portal_nfe/`. Os dois estão fora do git.
+7. **Grupo IBSCBS pelo leiaute da NT** (decide o CRT 4 `nao_aplicavel`, NT 2026.005 seção 2.3). Cada
+   versão grava o seu leiaute em `nt_campo` (ID, tag, pai, tipo, ocorrência…) com o **XPath** de cada
+   campo, montado pela cadeia de pais até um grupo do MOC geral (`RAIZES_MOC`: `M01` →
+   `/NFe/infNFe/det/imposto`, `W01` → `/NFe/infNFe/total` …). Marcadores de escolha `-x-` não entram no
+   caminho e não têm XPath próprio. A regra pertence ao grupo quando o XPath do seu campo (código da
+   regra sem a sequência: `UB13-10` → `UB13`) está sob `/NFe/infNFe/det/imposto/IBSCBS`.
+   `regra_validacao.campo_xpath` guarda o XPath, que o validador da Fase 3 usa. Substitui a heurística
+   antiga (código ≥ `UB12` ou texto citando "IBSCBS"). Na v1.53 as duas divergem em 6 regras de
+   totais e de item (`W34`, `W35`, `W47`, `W60`, `VB01`), que citam IBSCBS mas estão fora do grupo, e
+   numa regra de evento (`2P30-20`, campo do leiaute do evento, sem modelo, que já fica `incerta`):
+   `docs/relatorios/nt-2025.002-nfe-grupo-ibscbs.md`.
+8. **Cache de parsing** por hash do PDF + `PARSER_VERSAO` (`data/cache/nt/`), porque cada versão leva
+   cerca de 40 s de pdfplumber. Mudou a extração, muda `PARSER_VERSAO`, e o cache antigo deixa de ser
+   usado. Os PDFs baixados ficam em `data/raw/portal_nfe/`. Os dois estão fora do git.
+9. **Regra removida antes de produzir efeitos** (decisão do especialista em 28/11/2026, mesmo
+   tratamento do art. 544 da LC 214, ADR 0008). Linha `definida` com início ≥ produção da versão que
+   removeu a regra: situação `sem_efeitos`, sem datas, e a produção prevista vai para a nota. Se
+   **nenhuma** linha da regra produziu efeitos (nem `definida` com efeito, nem `incerta`), a regra não
+   fica como trecho com vigência. O trecho é apagado e o texto, a versão que removeu e a produção
+   prevista vão para `regra_validacao.metadados.sem_efeitos`. Linha com início < produção da
+   remoção: vigência encerrada nessa data, como antes. Escopo: a última versão que continha a regra.
+   Cópias em versões ainda mais antigas ficam como estavam (cada versão é o retrato do que a NT
+   dizia).
+10. **Notas dentro da tabela de regras** são atribuídas pela geometria. Linhas e notas da página são
+    processadas em ordem vertical, e a nota só vai para a regra corrente se estiver dentro da coluna
+    "Regra de Validação". Notas de seção (largura total) não grudam na última regra.
+11. **Coluna Modelo vazia** (UB88a-10, UB93a-10, UB98a-10, UB103a-10 na v1.53): a introdução da NT
+    não define convenção para célula vazia. Todas as linhas ficam `incerta` ("modelo não identificado
+    no PDF"). Recortes: `docs/relatorios/nt-2025.002-modelo-vazio/`.
+12. **Colunas da tabela de regras pela geometria** (`PARSER_VERSAO` 2026-11-28.3). O x inicial de
+    cada rótulo do cabeçalho define a coluna. Uma célula de uma coluna vale pelo centro. Uma célula
+    que atravessa duas ou mais divisas (linha de seção como "*** Tributação Monofásica…") vale pela
+    borda esquerda, cai na coluna do código e é descartada. Aceita "#" no lugar de "Campo", "Aplic"
+    sem ponto, coluna "Efeito" (ignorada) e tabela **sem** "Modelo" (regras de evento). Efeito na NT
+    2025.002: entre 18 e 33 regras de evento por versão (1P/2P), que antes se perdiam, passam a ser
+    extraídas. Na v1.40, C22-20 e E18-30 também deixam de se perder. Nenhuma regra mudou de texto, a
+    não ser o UB56-10 da v1.35/1.36, cuja tabela interna de municípios sai duas vezes (aceito).

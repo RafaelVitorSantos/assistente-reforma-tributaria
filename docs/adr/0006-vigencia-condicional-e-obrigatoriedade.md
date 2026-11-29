@@ -32,7 +32,8 @@ CREATE TABLE regra_vigencia (
     crt                 smallint NOT NULL CHECK (crt IN (1, 2, 3, 4)),
     modelo              smallint NOT NULL CHECK (modelo IN (55, 65)),
     situacao            text     NOT NULL CHECK (situacao IN
-                                     ('definida', 'implementacao_futura', 'incerta', 'nao_aplicavel')),
+                                     ('definida', 'implementacao_futura', 'incerta', 'nao_aplicavel',
+                                      'sem_efeitos')),            -- sem_efeitos: migração 0006
     vigencia_inicio     date,    -- produção
     vigencia_fim        date,    -- exclusivo
     homologacao_inicio  date,
@@ -53,10 +54,16 @@ CREATE TABLE regra_vigencia (
 - **`nao_aplicavel`:** a regra não se aplica àquela combinação, por determinação expressa da NT. Não é
   "sem data": a exigência não existe ali. Primeiro caso: **CRT 4 (MEI) nas regras do grupo IBSCBS**, porque
   a NT 2026.005 v1.00, seção 2.3 (p. 7), diz que "o Simples Nacional - Microempreendedor Individual - MEI
-  (CRT = 4) não deve informar o grupo IBSCBS". `trecho_id` aponta para esse trecho. O validador **não
+  (CRT = 4) não deve informar o grupo IBSCBS". `trecho_id` aponta para esse trecho. Pertencer ao grupo
+  é decidido pelo XPath do campo no leiaute da NT (ADR 0010, item 7). O validador **não
   exige** o grupo para CRT 4 (em vez de tratar a regra como pendente).
-- `CHECK ((situacao = 'definida') = (vigencia_inicio IS NOT NULL))` vale para as quatro situações:
-  `nao_aplicavel` também não tem data.
+- **`sem_efeitos`** (migração 0006): a regra saiu da NT antes da data de produção prevista para aquela
+  combinação. Não tem datas. A produção prevista e a versão que removeu a regra ficam na nota. Detalhes
+  no ADR 0010, item 9.
+- `CHECK ((situacao = 'definida') = (vigencia_inicio IS NOT NULL))` vale para todas as situações:
+  `nao_aplicavel` e `sem_efeitos` também não têm data.
+- **No chat**, a citação de uma regra de NT vem sempre acompanhada da situação da linha
+  correspondente (ADR 0010, item 4).
 
 ### 3. Obrigatoriedade legal separada da vigência técnica
 
@@ -81,9 +88,14 @@ CREATE TABLE obrigatoriedade_emissao (
 - As duas camadas podem dizer coisas diferentes para o mesmo CRT, e isso é esperado. Exemplo: o MEI
   (CRT 4) está **legalmente** obrigado a emitir o documento a partir de 01/03/2027 (camada legal), mas
   **tecnicamente** não informa o grupo IBSCBS (`regra_vigencia.situacao = 'nao_aplicavel'`).
-- Quando um ato altera outro (o 7/2026 altera o 4/2026), aplica-se o versionamento normal: a linha antiga
-  tem `vigencia_fim` = data de efeitos do ato alterador e a nova começa nela. O histórico é preservado, e
-  "mudar a data de referência muda a resposta".
+- Quando um ato altera outro (o 7/2026 altera o 4/2026), o versionamento é feito pelo **trecho**, e
+  não pela linha. Cada linha aponta para a redação que a fundamenta (`trecho_id`). A redação antiga do
+  § 1º vale de `[31/07/2026, 13/11/2026)` e a nova de `[13/11/2026, ∞)`. A consulta "qual a
+  obrigatoriedade na data D" filtra `trecho.vigencia @> D`, e `obrigatoriedade_emissao.vigencia_inicio`
+  continua sendo o início da obrigação (por isso `vigencia_fim` fica nulo enquanto a obrigação não
+  acaba). *(Revisto na implementação, 28/11/2026: encerrar a linha na data do ato alterador daria
+  intervalo invertido, como 01/01/2027 até 13/11/2026.)* O histórico é preservado, e "mudar a data de
+  referência muda a resposta". Detalhes no ADR 0011.
 
 ### 4. Quem usa o quê
 - **Validador (Fase 3):** usa **só a vigência técnica** (`regra_vigencia`) pelo CRT e modelo do XML. É o

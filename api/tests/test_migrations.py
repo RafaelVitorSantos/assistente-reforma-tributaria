@@ -64,6 +64,10 @@ def test_tabelas_criadas(conn: Connection) -> None:
         "recuperacao",
         "citacao",
         "ingestao_log",
+        "regra_vigencia",
+        "obrigatoriedade_emissao",
+        "nt_diferenca",
+        "nt_campo",
     } <= tabelas
 
 
@@ -191,5 +195,27 @@ def test_regra_sem_inicio_nao_parece_vigente(conn: Connection) -> None:
         conn.execute(
             text("""INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, fonte)
                     VALUES (:r, 1, 55, 'definida', 'padrao')"""),
+            {"r": rid},
+        )
+
+
+def test_sem_efeitos_nao_tem_data(conn: Connection) -> None:
+    """Regra removida antes de produzir efeitos: situação própria, sem datas (ADR 0010, item 9)."""
+    doc = _documento(conn, "NT 2025.002", "1.10")
+    rid = conn.execute(
+        text("""INSERT INTO regra_validacao (nt_id, codigo, descricao) VALUES (:d, 'UB13-50', 'x')
+                RETURNING id"""),
+        {"d": doc},
+    ).scalar_one()
+    conn.execute(
+        text("""INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, fonte, nota)
+                VALUES (:r, 3, 55, 'sem_efeitos', 'cronograma', 'produção prevista 2026-01-01')"""),
+        {"r": rid},
+    )
+    with pytest.raises(IntegrityError):
+        conn.execute(
+            text("""INSERT INTO regra_vigencia (regra_validacao_id, crt, modelo, situacao, fonte,
+                    vigencia_inicio, precisao)
+                    VALUES (:r, 3, 65, 'sem_efeitos', 'x', DATE '2026-01-01', 'dia')"""),
             {"r": rid},
         )

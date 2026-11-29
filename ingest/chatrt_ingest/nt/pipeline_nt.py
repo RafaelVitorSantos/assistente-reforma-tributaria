@@ -27,12 +27,15 @@ from app.logging_config import mascarar
 from sqlalchemy import Connection, Engine, text
 
 from chatrt_ingest.fontes.portal_nfe import chave_versao
-from chatrt_ingest.nt.vigencia_nt import VigenciaRegra, calcular
+from chatrt_ingest.nt.vigencia_nt import VigenciaRegra, calcular, campo_da_regra
 from chatrt_ingest.parsers.nt_pdf import (
+    PARSER_VERSAO,
+    CampoNT,
     DataNT,
     LinhaCronograma,
     RegraNT,
     extrair_cronograma,
+    extrair_leiaute,
     extrair_regras,
 )
 
@@ -66,6 +69,7 @@ class NTProcessada:
     regras: list[RegraNT]
     cronograma: list[LinhaCronograma]
     hash: str
+    leiaute: list[CampoNT] = field(default_factory=list)
     producao: date | None = None
     producao_fonte: str = ""
 
@@ -84,8 +88,9 @@ class ResumoNT:
 
 def processar_pdf(
     conteudo: bytes, dir_cache: Path = DIR_CACHE
-) -> tuple[list[RegraNT], list[LinhaCronograma]]:
-    sha = hashlib.sha256(conteudo).hexdigest()
+) -> tuple[list[RegraNT], list[LinhaCronograma], list[CampoNT]]:
+    """Regras, cronograma e leiaute de um PDF de NT. Cache por hash do PDF + versão do parser."""
+    sha = hashlib.sha256(conteudo + PARSER_VERSAO.encode()).hexdigest()
     arq = dir_cache / f"{sha}.json"
     if arq.exists():
         bruto = json.loads(arq.read_text(encoding="utf-8"))
@@ -100,18 +105,23 @@ def processar_pdf(
             )
             for c in bruto["cronograma"]
         ]
-        return regras, cron
+        return regras, cron, [CampoNT(**c) for c in bruto.get("leiaute", [])]
     nt = extrair_regras(conteudo)
     cron = extrair_cronograma(conteudo)
+    leiaute = extrair_leiaute(conteudo)
     dir_cache.mkdir(parents=True, exist_ok=True)
     arq.write_text(
         json.dumps(
-            {"regras": [asdict(r) for r in nt.regras], "cronograma": [asdict(c) for c in cron]},
+            {
+                "regras": [asdict(r) for r in nt.regras],
+                "cronograma": [asdict(c) for c in cron],
+                "leiaute": [asdict(c) for c in leiaute],
+            },
             ensure_ascii=False,
         ),
         encoding="utf-8",
     )
-    return nt.regras, cron
+    return nt.regras, cron, leiaute
 
 
 def data_producao_da_versao(p: NTProcessada) -> tuple[date | None, str]:
@@ -194,6 +204,34 @@ def _gravar_versao(
             },
         ).scalar_one()
     )
+    if p.leiaute:
+        conn.execute(
+            text("""
+            INSERT INTO nt_campo (documento_id, id_campo, numero, campo, descricao, elemento, pai,
+                tipo, ocorrencia, tamanho, observacao, pagina, xpath)
+            VALUES (:d, :id, :n, :c, :de, :e, :p, :t, :o, :ta, :ob, :pg, :x)
+            ON CONFLICT (documento_id, id_campo) DO NOTHING
+            """),
+            [
+                {
+                    "d": doc_id,
+                    "id": c.id,
+                    "n": c.numero,
+                    "c": c.campo,
+                    "de": c.descricao,
+                    "e": c.elemento,
+                    "p": c.pai,
+                    "t": c.tipo,
+                    "o": c.ocorrencia,
+                    "ta": c.tamanho,
+                    "ob": c.observacao,
+                    "pg": c.pagina,
+                    "x": c.xpath,
+                }
+                for c in p.leiaute
+            ],
+        )
+    xpaths = {c.id: c.xpath for c in p.leiaute}
     inicio_trecho = v.publicacao or p.producao or date.today()
     for r in p.regras:
         trecho_id = conn.execute(
@@ -228,14 +266,15 @@ def _gravar_versao(
         base = vig.producao_crt3
         regra_id = conn.execute(
             text("""
-            INSERT INTO regra_validacao (nt_id, trecho_id, codigo, descricao, efeito,
-                rejeicao_codigo, vigencia_inicio, precisao, implementada, metadados)
-            VALUES (:n, :t, :c, :d, :e, :msg, :vi, :p, false, CAST(:m AS jsonb)) RETURNING id
+            INSERT INTO regra_validacao (nt_id, trecho_id, codigo, campo_xpath, descricao,
+                efeito, rejeicao_codigo, vigencia_inicio, precisao, implementada, metadados)
+            VALUES (:n, :t, :c, :x, :d, :e, :msg, :vi, :p, false, CAST(:m AS jsonb)) RETURNING id
             """),
             {
                 "n": doc_id,
                 "t": trecho_id,
                 "c": r.codigo,
+                "x": xpaths.get(campo_da_regra(r)),
                 "d": r.descricao_erro or r.texto[:500],
                 "e": r.efeito,
                 "msg": r.msg or None,
@@ -302,8 +341,8 @@ def ingerir_nt(
     try:
         proc: list[NTProcessada] = []
         for v in sorted(versoes, key=lambda x: chave_versao(x.versao)):
-            regras, cron = processar_pdf(v.conteudo, dir_cache)
-            p = NTProcessada(v, regras, cron, hashlib.sha256(v.conteudo).hexdigest())
+            regras, cron, leiaute = processar_pdf(v.conteudo, dir_cache)
+            p = NTProcessada(v, regras, cron, hashlib.sha256(v.conteudo).hexdigest(), leiaute)
             p.producao, p.producao_fonte = data_producao_da_versao(p)
             proc.append(p)
         with engine.begin() as conn:
@@ -333,6 +372,7 @@ def ingerir_nt(
                     p.cronograma,
                     crts_definidos_pela_nt=fonte.crts_definidos,
                     nt_mei_sem_ibscbs=mei_sem_ibscbs,
+                    xpaths={c.id: c.xpath for c in p.leiaute},
                 )
                 ids[p.versao.versao] = _gravar_versao(
                     conn, fonte, p, proxima, vig, ativa=(i == len(proc) - 1)
@@ -391,7 +431,16 @@ def ingerir_nt(
 def _encerrar(
     conn: Connection, doc_ant: int, codigos: list[str], fim: date, versao: str, resumo: ResumoNT
 ) -> None:
-    """Regra removida em `versao`: vigência encerrada na data de produção dessa versão."""
+    """Regra removida em `versao` (produção `fim`).
+
+    - Linha 'definida' com início < fim: vigência encerrada em `fim`.
+    - Linha 'definida' com início >= fim: removida ANTES de produzir efeitos -> situação
+      'sem_efeitos', sem datas; a produção prevista vai para a nota (decisão do especialista em
+      28/11/2026, mesmo tratamento do art. 544 da LC 214).
+    - Se nenhuma linha da regra produziu efeitos (nem 'definida' com efeito, nem 'incerta'), a regra
+      não fica como trecho com vigência: o trecho é apagado e o texto vai para
+      `regra_validacao.metadados.sem_efeitos`.
+    """
     nota = f"removida na v{versao}; vigência encerrada na produção dessa versão ({fim.isoformat()})"
     conn.execute(
         text("""UPDATE regra_validacao SET vigencia_fim = :f,
@@ -409,12 +458,59 @@ def _encerrar(
         {"f": fim, "n": nota, "d": doc_ant, "c": codigos},
     )
     sem_efeito = conn.execute(
-        text("""SELECT count(*) FROM regra_vigencia rv JOIN regra_validacao r
-        ON r.id = rv.regra_validacao_id WHERE r.nt_id = :d AND r.codigo = ANY(:c)
-        AND rv.situacao = 'definida' AND rv.vigencia_inicio >= :f"""),
-        {"f": fim, "d": doc_ant, "c": codigos},
-    ).scalar()
-    if sem_efeito:
+        text("""UPDATE regra_vigencia rv SET situacao = 'sem_efeitos',
+            nota = concat_ws(' | ', rv.nota, 'produção prevista ' || rv.vigencia_inicio
+                || ' (' || rv.fonte || '); removida na v' || CAST(:v AS text)
+                || ', produção ' || CAST(:f AS text) || ': não produziu efeitos'),
+            vigencia_inicio = NULL, vigencia_fim = NULL, precisao = NULL
+        FROM regra_validacao r
+        WHERE rv.regra_validacao_id = r.id AND r.nt_id = :d AND r.codigo = ANY(:c)
+          AND rv.situacao = 'definida' AND rv.vigencia_inicio >= :f
+        RETURNING r.codigo"""),
+        {"f": fim, "v": versao, "d": doc_ant, "c": codigos},
+    ).all()
+    if not sem_efeito:
+        return
+    resumo.avisos.append(
+        f"v{versao}: {len(sem_efeito)} linhas de vigência removidas antes de produzir efeitos"
+        f" ({len({x.codigo for x in sem_efeito})} regras): situação sem_efeitos"
+    )
+    # regras inteiras sem efeito: texto para metadados, sem trecho
+    regras = conn.execute(
+        text("""SELECT r.id, r.codigo, r.trecho_id, t.texto, r.vigencia_inicio, r.precisao
+        FROM regra_validacao r JOIN trecho t ON t.id = r.trecho_id
+        WHERE r.nt_id = :d AND r.codigo = ANY(:c)
+          AND EXISTS (SELECT 1 FROM regra_vigencia x
+                      WHERE x.regra_validacao_id = r.id AND x.situacao = 'sem_efeitos')
+          AND NOT EXISTS (SELECT 1 FROM regra_vigencia x WHERE x.regra_validacao_id = r.id
+                          AND x.situacao IN ('definida', 'incerta'))"""),
+        {"d": doc_ant, "c": sorted({x.codigo for x in sem_efeito})},
+    ).all()
+    for r in regras:
+        conn.execute(
+            text("""UPDATE regra_validacao SET trecho_id = NULL, vigencia_inicio = NULL,
+                precisao = NULL, metadados = metadados || jsonb_build_object('sem_efeitos',
+                    jsonb_build_object('removida_em', CAST(:v AS text),
+                        'producao_da_remocao', CAST(:f AS text),
+                        'producao_prevista', CAST(:vi AS text), 'precisao', CAST(:p AS text),
+                        'texto', CAST(:t AS text)))
+            WHERE id = :id"""),
+            {
+                "id": r.id,
+                "v": versao,
+                "f": fim,
+                "vi": r.vigencia_inicio,
+                "p": r.precisao,
+                "t": r.texto,
+            },
+        )
+        conn.execute(
+            text("UPDATE regra_vigencia SET trecho_id = NULL WHERE regra_validacao_id = :id"),
+            {"id": r.id},
+        )
+        conn.execute(text("DELETE FROM trecho WHERE id = :t"), {"t": r.trecho_id})
+    if regras:
         resumo.avisos.append(
-            f"v{versao}: {sem_efeito} linhas de vigência removidas antes de produzir efeitos"
+            f"v{versao}: {len(regras)} regras sem efeito saíram dos trechos (texto em metadados):"
+            f" {', '.join(r.codigo for r in regras)}"
         )
