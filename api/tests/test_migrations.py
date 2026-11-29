@@ -69,6 +69,7 @@ def test_tabelas_criadas(conn: Connection) -> None:
         "nt_diferenca",
         "nt_campo",
         "tabela_codigo",
+        "embedding_cache",
     } <= tabelas
 
 
