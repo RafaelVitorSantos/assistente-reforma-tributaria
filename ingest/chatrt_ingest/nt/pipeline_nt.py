@@ -28,6 +28,7 @@ from sqlalchemy import Connection, Engine, text
 
 from chatrt_ingest.fontes.portal_nfe import chave_versao
 from chatrt_ingest.nt.vigencia_nt import (
+    FONTE_IBSCBS,
     NOTA_DERIVADA,
     NOTA_DERIVADA_GENERICA,
     VigenciaRegra,
@@ -61,6 +62,8 @@ class FonteNT:
     historico: bool = False
     # NT sem regras de validação (NT 2026.010, DANFE): trechos por seção, sem regra_vigencia
     secoes: bool = False
+    # NT específica do Simples (2026.005): a resposta mostra também a obrigatoriedade legal
+    camada_legal_simples: bool = False
 
     @property
     def identificador(self) -> str:
@@ -97,6 +100,34 @@ class ResumoNT:
 
 # ---------------------------------------------------------------------------------------------
 # parsing com cache (≈40 s por PDF)
+
+
+NOTA_LEGAL_SIMPLES = (
+    "NT do Simples Nacional: toda resposta sobre estas regras mostra também a obrigatoriedade "
+    "legal (obrigatoriedade_emissao, CRT 1, 2, 4: NF-e/NFC-e a partir de 01/03/2027, Ato "
+    "Conjunto RFB/CGIBS 4/2026, art. 1º, § 1º, II)"
+)
+
+# Variantes "a" com a coluna Modelo vazia: modelo DERIVADO da regra base (mesmo campo, sem o "a").
+# Confirmado pelo especialista em 29/11/2026 (docs/relatorios/revisao-modelo-incerto.md).
+MODELO_PELA_REGRA_BASE = {
+    "UB88a-10": "UB88-10",
+    "UB93a-10": "UB93-10",
+    "UB98a-10": "UB98-10",
+    "UB103a-10": "UB103-10",
+}
+
+
+def _modelo_pela_regra_base(regras: list[RegraNT]) -> None:
+    por_codigo = {r.codigo: r for r in regras}
+    for r in regras:
+        base = por_codigo.get(MODELO_PELA_REGRA_BASE.get(r.codigo, ""))
+        if not r.modelos and base is not None and base.modelos:
+            r.modelos = base.modelos
+            r.modelos_fonte = (
+                f"derivada: regra base {base.codigo} (coluna Modelo vazia no PDF; confirmado pelo "
+                "especialista em 29/11/2026)"
+            )
 
 
 def processar_pdf(
@@ -210,6 +241,14 @@ def _gravar_versao(
                     {
                         "producao_fonte": p.producao_fonte,
                         "regras": len(p.regras),
+                        **(
+                            {
+                                "obrigatoriedade_legal": "simples",
+                                "nota_legal": NOTA_LEGAL_SIMPLES,
+                            }
+                            if fonte.camada_legal_simples
+                            else {}
+                        ),
                         "cronograma": [asdict(c) for c in p.cronograma],
                     },
                     ensure_ascii=False,
@@ -299,6 +338,7 @@ def _gravar_versao(
                         "descartadas": vig.descartadas,
                         "aplicacao": r.aplicacao,
                         "modelos": list(r.modelos),
+                        "modelos_fonte": r.modelos_fonte or "coluna Modelo",
                     },
                     ensure_ascii=False,
                 ),
@@ -326,7 +366,14 @@ def _gravar_versao(
                 for (crt, mod), x in vig.por_crt_modelo.items()
             ],
         )
+    chaves_secao: set[str] = set()
     for i, sec in enumerate(p.secoes):
+        chave_s = f"secao:{sec.numero}"
+        k = 2
+        while chave_s in chaves_secao:  # numeração repetida na NT (2026.005: dois "4.2")
+            chave_s = f"secao:{sec.numero}~{k}"
+            k += 1
+        chaves_secao.add(chave_s)
         conn.execute(
             text("""
             INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico, tipo_trecho,
@@ -335,7 +382,7 @@ def _gravar_versao(
             """),
             {
                 "d": doc_id,
-                "c": f"secao:{sec.numero}",
+                "c": chave_s,
                 "cam": f"{fonte.identificador} > {sec.numero} {sec.titulo}",
                 "o": i,
                 "ctx": f"{fonte.identificador} v{v.versao} — {sec.numero} {sec.titulo}",
@@ -349,6 +396,24 @@ def _gravar_versao(
             },
         )
     return doc_id
+
+
+def vincular_secao_mei(engine: Engine) -> int:
+    """Linhas CRT 4 `nao_aplicavel` do grupo IBSCBS apontam para o trecho citável da NT 2026.005,
+    seção 2.3 ("o MEI (CRT = 4) não deve informar o grupo IBSCBS"), versão ativa (ADR 0006)."""
+    with engine.begin() as conn:
+        alvo = conn.execute(
+            text("""SELECT t.id FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+            WHERE d.identificador = 'NT 2026.005' AND d.status = 'ativo'
+              AND t.chave_dispositivo = 'secao:2.3'""")
+        ).scalar()
+        if alvo is None:
+            return 0
+        return conn.execute(
+            text("""UPDATE regra_vigencia SET trecho_id = :t
+            WHERE fonte = :f AND trecho_id IS DISTINCT FROM :t"""),
+            {"t": alvo, "f": FONTE_IBSCBS},
+        ).rowcount
 
 
 def ingerir_nt(
@@ -380,6 +445,7 @@ def ingerir_nt(
             p = NTProcessada(v, regras, cron, hashlib.sha256(v.conteudo).hexdigest(), leiaute)
             if fonte.secoes:
                 p.secoes = extrair_secoes(v.conteudo)
+            _modelo_pela_regra_base(p.regras)
             p.producao, p.producao_fonte = data_producao_da_versao(p)
             proc.append(p)
         with engine.begin() as conn:

@@ -42,11 +42,14 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
 
 ## Pendências da ingestão de NTs (28/11/2026)
 
-- **Mesmo código de regra em mais de uma NT** (ADR 0010, item 17): definir a precedência no
-  validador da Fase 3 (B25-80, VB01-10, VB01-20, B25b-20, VC02-04, VC02-40, B25-90) e tratar a
-  remoção cruzada (2026.008 remove a UB16-10 da 2025.002).
-- **Modelo das regras de evento** (1P/2P/P23 da 2025.002, sem coluna Modelo): hoje `incerta`. Ver
-  `docs/relatorios/revisao-modelo-incerto.md`.
+- ~~Mesmo código de regra em mais de uma NT~~: resolvido (ADR 0012, 29/11/2026).
+- **Adiamento das validações (notícia do CGIBS de 06/08/2026)**: o texto do ATC 1/2026 não lista
+  regras nem datas. Se sair ato com a lista, criar a camada (1) "ato que suspende ou adia" (ADR 0012,
+  item 2).
+- **W16-40/50/60 (NT 2026.002)**: a produção sai da linha v1.10 (05/10/2026), a mais recente que cita
+  as regras, mas a v1.11 reverteu a extensão da v1.10; a alteração original (v1.00) previa 15/06/2026.
+  Confirmar com o especialista.
+- ~~Modelo das regras de evento~~: pela descrição do evento (ADR 0012, item 3).
 - **Regras da NT 2026.002 não citadas no cronograma**: ficam `incerta` ("sem data na NT"). Muitas
   são regras antigas reescritas, com data de produção nas observações ("01/10/2025 em produção").
 

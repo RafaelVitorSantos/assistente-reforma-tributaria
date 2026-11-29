@@ -88,8 +88,21 @@
     - célula da regra **partida** pelo detector de tabela (célula < 50% da largura da coluna): o
       texto é lido por recorte da coluna. Recupera, por exemplo, VB01-10/VB01-20 da v1.30/1.31,
       N11-10 e VC02-20 da v1.53, que antes saíam truncadas.
-17. **Pendente para a Fase 3 (validador):** o mesmo código de regra aparece em mais de uma NT
+17. **Mesmo código de regra em mais de uma NT** (resolvido no ADR 0012): o mesmo código aparece em mais de uma NT
     (B25b-20, VC02-04 e VC02-40 na 2026.002; B25-90 na 2026.007; B25-80, VB01-10 e VB01-20 na
     2026.008, todos também na 2025.002), e a 2026.008 v1.00 diz "Regras de validação removidas:
     UB16-10" (regra da 2025.002). A precedência entre NTs para a mesma regra ainda não está definida.
+18. **Correções do parser em 29/11/2026** (`PARSER_VERSAO` 2026-11-29.2), achadas pela medição de
+    cobertura (`docs/relatorios/cobertura-parser.md`):
+    - **Modelo das regras de evento** pela descrição do evento ("8.4. Evento: …" / "• Modelo: NF-e
+      modelo 55"), como `derivada: descrição do evento` (ADR 0012, item 3).
+    - **Continuação sem cabeçalho** em outra grade de colunas (NT 2026.002 v1.11, BA10-30, BA10-40,
+      BA10-50, BA20-30): vale a geometria do último cabeçalho, se a tabela tem linha começando por
+      código de regra. Uma linha completa (Aplic./Msg preenchidos) sem código nessa continuação é
+      outra regra com o código perdido: é descartada com aviso, e não grudada na anterior.
+    - **Cabeçalho sem a célula "Modelo"** (NT 2026.007 v1.11, 1P10-30, 1P10-32, 1P10-40): "1P10-30
+      55/65" na coluna do código é separado em código e modelo.
+    - Aplic./Msg repetidos em subcélulas são deduplicados; Msg partida (". 924") vira o número.
+    - Efeito na NT 2025.002: só acréscimos (regras que se perdiam: VC02/VC03 na v1.01, VC02-05/VC02-10
+      na v1.10, BB01/BB02/BB05/C22-10 na v1.40 e v1.50). Nenhuma regra mudou de texto.
 

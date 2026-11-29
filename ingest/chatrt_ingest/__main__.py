@@ -24,11 +24,21 @@ from app.logging_config import configurar_logging
 from sqlalchemy import Engine, create_engine, text
 
 from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
+from chatrt_ingest.cobertura import relatorio as relatorio_cobertura
 from chatrt_ingest.embutir import embutir_pendentes
+from chatrt_ingest.eval_conferir import conferir as conferir_eval
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
 from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
 from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
-from chatrt_ingest.nt.pipeline_nt import FonteNT, VersaoNT, ingerir_nt, processar_pdf
+from chatrt_ingest.nt.pipeline_nt import (
+    FonteNT,
+    VersaoNT,
+    ingerir_nt,
+    processar_pdf,
+    vincular_secao_mei,
+)
+from chatrt_ingest.nt.precedencia import aplicar as aplicar_precedencia
+from chatrt_ingest.nt.precedencia import relatorio as relatorio_precedencia
 from chatrt_ingest.nt.relatorio import relatorio_diferencas, relatorio_grupo_ibscbs
 from chatrt_ingest.parsers import parse_planalto
 from chatrt_ingest.pipeline import ingerir_lei
@@ -97,7 +107,14 @@ def cmd_ingerir(args: argparse.Namespace) -> None:
 TODOS_CRTS = frozenset({1, 2, 3, 4})
 FONTES_NT = {
     # a NT 2026.005 (Simples Nacional) entra ANTES: define CRT 1/2 e o MEI sem grupo IBSCBS
-    "2026.005": FonteNT("2026.005", "nfe", frozenset({1, 2, 3})),
+    "2026.005": FonteNT(
+        "2026.005",
+        "nfe",
+        frozenset({1, 2, 3}),
+        historico=True,
+        camada_legal_simples=True,
+        secoes=True,  # seção 2.3 (MEI sem grupo IBSCBS) precisa ser citável
+    ),
     "2025.002": FonteNT("2025.002", "nfe", frozenset({3})),
     # NTs posteriores (especialista, 28/11/2026): a data da NT vale para TODOS os CRTs, salvo
     # restrição na própria regra; o CRT 4 no grupo IBSCBS continua nao_aplicavel (NT 2026.005)
@@ -134,6 +151,15 @@ def cmd_ingerir_nt(args: argparse.Namespace) -> None:
         )
         for versao, d in r.diferencas.items():
             print(f"   v{versao}: {d}")
+    cmd_precedencia_nt(args)
+    print(f"linhas do MEI ligadas à NT 2026.005 seção 2.3: {vincular_secao_mei(_engine())}")
+
+
+def cmd_precedencia_nt(_args: argparse.Namespace) -> None:
+    r = aplicar_precedencia(_engine())
+    destino = Path("docs/relatorios/precedencia-entre-nts.md")
+    destino.write_text(relatorio_precedencia(_engine(), r), encoding="utf-8")
+    print(f"precedência entre NTs: {len(r.vencedoras)} códigos, {len(r.mudancas)} linhas alteradas")
 
 
 def cmd_relatorio_nt(args: argparse.Namespace) -> None:
@@ -185,6 +211,20 @@ def cmd_ingerir_atos(args: argparse.Namespace) -> None:
         print(f"atos: {r.documentos} | trechos {r.trechos} | obrigatoriedades {r.obrigatoriedades}")
 
 
+def cmd_cobertura(_args: argparse.Namespace) -> None:
+    destino = Path("docs/relatorios/cobertura-parser.md")
+    destino.write_text(relatorio_cobertura(_engine()), encoding="utf-8")
+    print(f"cobertura gravada em {destino}")
+
+
+def cmd_conferir_eval(_args: argparse.Namespace) -> None:
+    md, falhas = conferir_eval(_engine(), Path("eval/perguntas.yaml"))
+    Path("docs/relatorios/eval-conferencia.md").write_text(md, encoding="utf-8")
+    print(f"eval conferido: {falhas} fontes não resolvidas (docs/relatorios/eval-conferencia.md)")
+    if falhas:
+        raise SystemExit(1)
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -212,6 +252,9 @@ def main(argv: list[str] | None = None) -> None:
     ib.add_argument(
         "--com-base", action="store_true", help="compara com o CRT 4 gravado na base (antes)"
     )
+    sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
+    sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
+    sub.add_parser("precedencia-nt", help="mesmo código de regra em mais de uma NT (ADR 0012)")
     at = sub.add_parser(
         "ingerir-atos", help="Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade"
     )
@@ -231,6 +274,12 @@ def main(argv: list[str] | None = None) -> None:
         cmd_relatorio_nt(args)
     elif args.cmd == "relatorio-ibscbs":
         cmd_relatorio_ibscbs(args)
+    elif args.cmd == "cobertura":
+        cmd_cobertura(args)
+    elif args.cmd == "conferir-eval":
+        cmd_conferir_eval(args)
+    elif args.cmd == "precedencia-nt":
+        cmd_precedencia_nt(args)
     elif args.cmd == "ingerir-atos":
         cmd_ingerir_atos(args)
     else:

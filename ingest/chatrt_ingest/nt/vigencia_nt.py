@@ -215,7 +215,13 @@ def calcular(
                 (chave_versao(x.versao), id(x) in citam, i, x)
                 for i, x in enumerate(cronograma)
                 if id(x) in citam
-                or (not x.regras and codigo not in x.excecoes and _ultima_data(x.producao))
+                or (
+                    not x.regras
+                    and codigo not in x.excecoes
+                    and _ultima_data(x.producao)
+                    # linha de EVENTO ("Criação do Evento …", NT 2026.005) não fala das regras
+                    and not re.search(r"\bevento\b", x.descricao, re.I)
+                )
             )
             linhas = [x[3] for x in ordem]
         else:
@@ -273,6 +279,15 @@ def calcular(
                         "implementacao_futura",
                         fonte="padrao: a NT remete CRT 1/2/4 a NT futura",
                         nota="sem definição para este CRT em NT específica",
+                    )
+                if r.modelos_fonte and r.modelos and modelo in r.modelos:
+                    v = Vig(
+                        v.situacao,
+                        v.inicio,
+                        v.precisao,
+                        v.fonte,
+                        " | ".join(x for x in (v.nota, f"modelo {r.modelos_fonte}") if x),
+                        v.homologacao,
                     )
                 por[(crt, modelo)] = v
         out[r.codigo] = VigenciaRegra(r.codigo, _com_ano(obs.ano_minimo, base), por, descartadas)

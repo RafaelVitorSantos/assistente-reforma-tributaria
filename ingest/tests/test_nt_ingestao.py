@@ -350,3 +350,78 @@ def test_historico_de_versoes_linha_geral_excecao_e_observacao() -> None:
     assert v["VB01-10"].producao_crt3.situacao == "implementacao_futura"
     assert v["YC03-10"].producao_crt3.inicio == "2026-11-23"  # não citada: linha geral
     assert v["W01a-10"].producao_crt3.inicio == "2027-03-01"  # observação da regra vence
+
+
+def test_linha_de_evento_nao_vale_para_as_regras() -> None:
+    # NT 2026.005: "Criação de campos…" (16/11/2026) vale; "Criação do Evento…" (futura) não
+    def d(valor: str) -> DataNT:
+        return DataNT(valor, f"{valor[6:]}-{valor[3:5]}-{valor[:2]}", "dia")
+
+    cron = [
+        LinhaCronograma("1.00", "Criação de campos do Simples", [], [], [d("16/11/2026")], [], 3),
+        LinhaCronograma(
+            "1.00",
+            "Criação do Evento Tributação do Simples",
+            [],
+            [],
+            [DataNT("Implementação futura", None, None)],
+            [],
+            3,
+        ),
+    ]
+    v = calcular(
+        [_regra("W59h-10")], cron, crts_definidos_pela_nt=frozenset({1, 2, 3}), historico=True
+    )
+    assert v["W59h-10"].producao_crt3.inicio == "2026-11-16"
+
+
+def test_modelo_derivado_entra_na_nota() -> None:
+    r = _regra("UB88a-10", modelos=(55, 65))
+    r.modelos_fonte = "derivada: regra base UB88-10"
+    v = calcular([r], CRONO)["UB88a-10"]
+    assert "modelo derivada: regra base UB88-10" in (v.por_crt_modelo[(3, 55)].nota or "")
+
+
+@pytest.mark.integracao
+def test_precedencia_entre_nts_encerra_a_anterior(banco_limpo: Engine, tmp_path: Path) -> None:
+    # mesmo recorte ingerido como duas NTs diferentes; a "2026.999" trata as regras depois
+    from chatrt_ingest.nt.precedencia import aplicar
+
+    ingerir_nt(
+        banco_limpo,
+        FONTE,
+        [_versao("nt2025002_v153_versao.pdf", "1.53", date(2026, 10, 30))],
+        dir_cache=tmp_path,
+    )
+    outra = FonteNT("2026.999", "nfe", frozenset({1, 2, 3, 4}))
+    ingerir_nt(
+        banco_limpo,
+        outra,
+        [_versao("nt2025002_v153_versao.pdf", "1.00", date(2026, 11, 20))],
+        dir_cache=tmp_path,
+    )
+    r = aplicar(banco_limpo)
+    assert r.vencedoras["UB14-10"] == "NT 2026.999 v1.00"
+    assert r.mudancas
+    with banco_limpo.connect() as c:
+        linha = c.execute(
+            text("""SELECT rv.situacao, rv.vigencia_inicio, rv.vigencia_fim, rv.nota
+            FROM regra_vigencia rv JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.identificador = 'NT 2025.002' AND r.codigo = 'UB14-10'
+              AND rv.crt = 3 AND rv.modelo = 55""")
+        ).one()
+        nova = c.execute(
+            text("""SELECT rv.vigencia_inicio FROM regra_vigencia rv
+            JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+            JOIN documento_fonte d ON d.id = r.nt_id
+            WHERE d.identificador = 'NT 2026.999' AND r.codigo = 'UB14-10'
+              AND rv.crt = 3 AND rv.modelo = 55""")
+        ).scalar()
+    # mesma data de início nas duas: a anterior não chega a produzir efeitos
+    assert linha.situacao in ("sem_efeitos", "definida")
+    if linha.situacao == "definida":
+        assert linha.vigencia_fim == nova
+    assert "[precedência] prevalece NT 2026.999 v1.00" in linha.nota
+    # idempotente
+    assert aplicar(banco_limpo).mudancas == []

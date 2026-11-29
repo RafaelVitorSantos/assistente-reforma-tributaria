@@ -23,7 +23,9 @@ Páginas **reais** dos PDFs oficiais do Portal NF-e (NT 2025.002), extraídas se
 | `nt2025002_v153_versao.pdf`, `nt2025002_v152_versao.pdf` | v1.53 e v1.52 | recortes com regras + cronograma, para a ingestão de versões |
 | `nt2025002_v153_cronograma.pdf` | v1.53 | cronograma (datas por linha, implementação futura, data riscada) |
 | `nt2025002_v153_leiaute.pdf` | v1.53, p. 18 | leiaute: grupos IS e IBSCBS, marcadores `-x-`, pais do MOC (`I01`, `M01`) |
-| `nt2025002_v153_eventos.pdf` | v1.53, p. 79 | regras de evento: tabela sem coluna Modelo |
+| `nt2025002_v153_eventos.pdf` | v1.53, p. 78-79 | regras de evento: tabela sem coluna Modelo; "Modelo:" na descrição do evento |
+| `nt2026002_v111_continuacao.pdf` | NT 2026.002 v1.11, p. 9-11 | continuação sem cabeçalho em outra grade de colunas |
+| `nt2026007_v111_eventos.pdf` | NT 2026.007 v1.11, p. 11 | cabeçalho sem a célula "Modelo" |
 | `nt2026002_v111_regras.pdf` | NT 2026.002 v1.11, p. 8 e 24 | cabeçalho com "#", coluna "Efeito", cabeçalho mesclado |
 | `nt2026002_v111_w16.pdf` | NT 2026.002 v1.11, p. 19 | "55/" riscado junto do "6", célula da regra partida pelo detector |
 | `nt2026007_v111_capa.pdf` | NT 2026.007 v1.11, p. 1 | título e versão em linhas separadas |

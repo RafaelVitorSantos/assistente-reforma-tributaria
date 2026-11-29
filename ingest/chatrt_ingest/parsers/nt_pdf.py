@@ -44,6 +44,9 @@ class RegraNT:
     descricao_erro: str
     pagina_inicio: int
     pagina_fim: int
+    # modelo que não veio da coluna Modelo ("derivada: descrição do evento …",
+    # "derivada: regra base …")
+    modelos_fonte: str = ""
 
     @property
     def efeito(self) -> str | None:
@@ -185,8 +188,17 @@ def _aplicar_limites(
                 coluna = k
         if coluna is None or (coluna == 0 and txt in saida[0]):  # código repetido em 2 células
             continue
+        if coluna in (3, 4) and txt in saida[coluna]:
+            continue  # Aplic./Msg repetidos em subcélulas (NT 2026.002, BA20-30: "Obrig Obrig")
         saida[coluna].append(txt)
-    return [" ".join(x).strip() for x in saida]
+    out = [" ".join(x).strip() for x in saida]
+    # cabeçalho sem a célula "Modelo" (NT 2026.007, 1P10-30): "1P10-30 55/65" na coluna do código
+    if (m := re.match(r"^(\S+-\d{2,3})\s+(\d{2}(?:\s*[/-]\s*\d{2})*)$", out[0])) and not out[1]:
+        out[0], out[1] = m.group(1), m.group(2)
+    # Msg partida (". 924"): fica o número
+    if (m := re.fullmatch(r"[.\s]*(\d{2,4})[.\s]*", out[4])) is not None:
+        out[4] = m.group(1)
+    return out
 
 
 def _aplicar_mapa(linha: list[str], mapa: list[tuple[int, int]]) -> list[str]:
@@ -229,6 +241,10 @@ _RX_DATA = re.compile(
     r"(?P<dia>\d{2})/(?P<mes>\d{2})/(?P<ano>\d{4})|(?P<mes2>\d{2})/(?P<ano2>\d{4})"
 )
 _RX_VERSAO = re.compile(r"^\d\.\d{2}[a-z]?\**$")
+# Títulos em negrito: "8.4. Evento: Solicitação…" (2025.002), "4. Evento de Vinculação…" (2026.006)
+_RX_SECAO_EVENTO = re.compile(r"^(\d+(?:\.\d+){0,2})\.?\s+Evento\b\s*:?\s*(.+)$")
+_RX_SECAO_NUMERADA = re.compile(r"^(\d+(?:\.\d+){0,3})\.?\s+[A-ZÁÉÍÓÚÂÊÔÃÕÇ]")
+_RX_MODELO_EVENTO = re.compile(r"^(?:[•\-–]\s*)?Modelo\s*:\s*(.+)$")
 _RX_NUMERO_NT = re.compile(r"Nota\s+T[ée]cnica\s+(\d{4}\.\d{3})", re.I)
 _RX_VERSAO_CAPA = re.compile(r"Vers[ãa]o\s+(\d+\.\d+[a-z]?)\b", re.I)
 # "(exceto RV NB01-30)": regras fora do alcance da linha do cronograma
@@ -408,7 +424,7 @@ def extrair_cronograma(conteudo: bytes) -> list[LinhaCronograma]:
 
 
 # Muda quando a extração muda: entra na chave do cache de parsing (pipeline_nt).
-PARSER_VERSAO = "2026-11-28.5"
+PARSER_VERSAO = "2026-11-29.2"
 
 
 def extrair_regras(conteudo: bytes) -> NTParseada:
@@ -426,13 +442,27 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
     col_regra: tuple[float, float] | None = None  # faixa x da coluna "Regra de Validação"
     limites: list[tuple[int | None, float]] | None = None  # (coluna de saída, x inicial do rótulo)
     recortadas: set[str] = set()  # regras cuja célula partida foi lida por recorte
+    # seção de evento corrente ("8.4. Evento: …") e o modelo declarado ("Modelo: NF-e modelo 55")
+    evento: tuple[str, tuple[int, ...] | None, str] | None = None
+    num_evento = ""
+    sem_coluna_modelo = False
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         for n, pagina in enumerate(pdf.pages, start=1):
             limpa = pagina_sem_riscado(pagina)
             if numero is None and n <= 3:
                 numero, versao = titulo_nt(limpa.extract_text() or "")
             eventos: list[tuple[float, str, Any]] = []  # (topo, tipo, dados)
+            for ln in limpa.extract_text_lines():
+                txt = _limpa(ln["text"])
+                negrito = bool(ln["chars"]) and "Bold" in ln["chars"][0]["fontname"]
+                if negrito and (m := _RX_SECAO_EVENTO.match(txt)):
+                    eventos.append((ln["top"], "evento", (m.group(1), m.group(2).strip())))
+                elif negrito and (m := _RX_SECAO_NUMERADA.match(txt)):
+                    eventos.append((ln["top"], "secao", m.group(1)))
+                elif m := _RX_MODELO_EVENTO.match(txt):
+                    eventos.append((ln["top"], "modelo_evento", m.group(1).strip()))
             for t in limpa.find_tables():
+                continuacao_sem_cab = False
                 bruta = t.extract()
                 if not bruta:
                     continue
@@ -449,6 +479,7 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                 if novo is not None:
                     mapa, largura_mapa, inicio = novo, largura, 1
                     limites = _limites_por_cabecalho(t.rows[0].cells, tabela[0])
+                    sem_coluna_modelo = bool(limites) and not any(k == 1 for k, _x in limites or [])
                     if limites:  # coluna da regra: do rótulo "Regra de Validação" ao seguinte
                         i_r = next(i for i, (k, _x) in enumerate(limites) if k == 2)
                         fim_r = limites[i_r + 1][1] if i_r + 1 < len(limites) else t.bbox[2]
@@ -460,6 +491,14 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                             col_regra = (min(c[0] for c in celulas), max(c[2] for c in celulas))
                 elif mapa is not None and largura == largura_mapa:
                     pass  # continuação com o mesmo leiaute de colunas
+                elif limites and any(
+                    c and txt and _RX_CODIGO.match(txt) and c[0] < limites[1][1]
+                    for linha_t, row in zip(tabela, t.rows, strict=False)
+                    for c, txt in zip(row.cells, linha_t, strict=False)
+                ):
+                    # continuação na página seguinte SEM cabeçalho e com outra grade de colunas
+                    # (NT 2026.002 v1.11, BA10-30…): vale a geometria do último cabeçalho
+                    continuacao_sem_cab = True
                 elif len(_sem_colunas_vazias(tabela)[0]) == 6:
                     compacta = _sem_colunas_vazias(tabela)
                     for i, linha in enumerate(compacta):
@@ -499,9 +538,26 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                             if len(recorte) > len(linha_m[2]):
                                 linha_m[2] = recorte
                                 recortadas.add(linha_m[0])
-                    eventos.append((t.rows[i].bbox[1], "linha", linha_m))
+                    eventos.append(
+                        (
+                            t.rows[i].bbox[1],
+                            "linha_sem_cab" if continuacao_sem_cab else "linha",
+                            linha_m,
+                        )
+                    )
             for _topo, tipo, dados in sorted(eventos, key=lambda e: e[0]):
-                if tipo == "outra":
+                if tipo == "evento":
+                    num_evento, titulo_evento = dados
+                    evento = (titulo_evento, None, "")
+                elif tipo == "secao":
+                    # 8.4.1, 8.4.3 (subseções do evento 8.4) não encerram o evento; 8.5 ou 9 sim
+                    if evento is not None and not str(dados).startswith(num_evento + "."):
+                        evento = None
+                elif tipo == "modelo_evento":
+                    if evento is not None and evento[1] is None:
+                        mods = tuple(sorted({int(x) for x in re.findall(r"\b(55|65)\b", dados)}))
+                        evento = (evento[0], mods or None, dados)
+                elif tipo == "outra":
                     atual = None  # leiaute, cronograma…: encerra a regra corrente
                 elif tipo == "nota":
                     bbox, nota = dados
@@ -536,8 +592,23 @@ def extrair_regras(conteudo: bytes) -> NTParseada:
                             n,
                             n,
                         )
+                        if not atual.modelos and sem_coluna_modelo and evento and evento[1]:
+                            # tabela de evento sem coluna Modelo: vale o "Modelo:" da descrição do
+                            # evento (especialista, 29/11/2026); sem declaração, fica incerta
+                            atual.modelos = evento[1]
+                            atual.modelos_fonte = (
+                                f"derivada: descrição do evento '{evento[0][:80]}' "
+                                f"(Modelo: {evento[2][:60]})"
+                            )
                         regras.append(atual)
                     elif atual is not None and not c[0]:
+                        if tipo == "linha_sem_cab" and (c[3] or c[4]):
+                            # linha completa sem código numa continuação sem cabeçalho: é outra
+                            # regra (código perdido), não continuação da anterior
+                            avisos.append(
+                                f"p. {n}: linha de regra sem código descartada: {c[2][:60]}"
+                            )
+                            continue
                         if atual.codigo.split("~")[0] in recortadas and c[2] in atual.texto:
                             continue  # o recorte da célula partida já trouxe esta linha
                         atual.texto = _junta(atual.texto, c[2])

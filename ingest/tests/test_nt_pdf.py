@@ -156,7 +156,11 @@ def test_cabecalho_com_cerquilha_e_coluna_efeito() -> None:
 def test_tabela_de_regras_de_evento_sem_coluna_modelo() -> None:
     nt = extrair_regras((FIXTURES / "nt2025002_v153_eventos.pdf").read_bytes())
     r = {x.codigo: x for x in nt.regras}
-    assert r["2P21-10"].modelos == ()  # sem coluna Modelo: vigência "incerta" por modelo
+    # sem coluna Modelo: vale o "Modelo:" da descrição do evento (8.4, p. 78), como derivada
+    assert r["2P21-10"].modelos == (55,)
+    assert r["2P21-10"].modelos_fonte.startswith(
+        "derivada: descrição do evento 'Solicitação de Apropriação de crédito presumido'"
+    )
     assert r["2P21-10"].texto.startswith("Se tpAutor=2-Empresa Destinatário")
     assert (r["2P21-10"].aplicacao, r["2P21-10"].msg) == ("Obrig.", "575")
 
@@ -206,3 +210,24 @@ def test_risco_pelo_centro_e_celula_partida() -> None:
     assert r["W16-50"].texto.startswith("Se NFC-e com valor total superior a R$ 10.000,00")
     assert "Nome do Destinatário não informado" in r["W16-50"].texto
     assert r["W16-50"].texto.count("Nome do Destinatário") == 1
+
+
+def test_continuacao_sem_cabecalho_em_outra_grade() -> None:
+    # NT 2026.002 v1.11, p. 9-11: a tabela continua na página seguinte sem repetir o cabeçalho
+    r = {
+        x.codigo: x
+        for x in extrair_regras((FIXTURES / "nt2026002_v111_continuacao.pdf").read_bytes()).regras
+    }
+    assert {"BA10-30", "BA10-40", "BA10-50", "BA20-30"} <= set(r)
+    assert (r["BA10-30"].modelos, r["BA10-30"].msg) == ((55,), "319")
+    assert (r["BA20-30"].aplicacao, r["BA20-30"].msg) == ("Obrig", "924")  # subcélulas repetidas
+
+
+def test_cabecalho_sem_celula_modelo() -> None:
+    # NT 2026.007 v1.11, p. 11: o cabeçalho sai sem a célula "Modelo"; "1P10-30 55/65" é separado
+    r = {
+        x.codigo: x
+        for x in extrair_regras((FIXTURES / "nt2026007_v111_eventos.pdf").read_bytes()).regras
+    }
+    assert (r["1P10-30"].modelos, r["1P10-30"].msg) == ((55, 65), "187")
+    assert r["1P10-40"].modelos == (55,)
