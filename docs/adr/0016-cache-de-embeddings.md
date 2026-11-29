@@ -41,7 +41,7 @@ anterior, e versões de uma mesma NT repetem a maioria das regras.
 
 - Reingestão de documento inalterado: zero cálculo. Documento alterado: só os trechos cujo texto
   embutido mudou.
-- Adoção, em 29/11/2026: semeadura a partir de 16.657 trechos já embutidos, seguida dos pendentes.
+- Adoção, em 29/11/2026: semeadura a partir de 17.043 trechos já embutidos, seguida dos pendentes.
   Foram 4.366 trechos (291 da LC 214, reaproveitados do cache, e 4.075 das versões anteriores de
   NT, calculados), em 113 min de CPU. O cache ficou com 13.033 vetores.
 - Os trechos de NT levam a versão no contexto ("NT 2026.002 v1.10 — regras de validação"). Por
