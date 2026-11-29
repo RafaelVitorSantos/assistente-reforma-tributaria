@@ -30,7 +30,12 @@ from chatrt_ingest.eval_conferir import conferir as conferir_eval
 from chatrt_ingest.eval_conferir import revisao as revisao_eval
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
 from chatrt_ingest.fontes.planalto import DIR_BRUTO, baixar, salvar_bruto
-from chatrt_ingest.fontes.portal_nfe import PortalNFe, chave_versao
+from chatrt_ingest.fontes.portal_nfe import (
+    LISTA_INFORMES_TECNICOS,
+    RX_INFORME_TECNICO,
+    PortalNFe,
+    chave_versao,
+)
 from chatrt_ingest.nt.pipeline_nt import (
     FonteNT,
     VersaoNT,
@@ -44,6 +49,11 @@ from chatrt_ingest.nt.precedencia import relatorio as relatorio_precedencia
 from chatrt_ingest.nt.relatorio import relatorio_diferencas, relatorio_grupo_ibscbs
 from chatrt_ingest.parsers import parse_planalto
 from chatrt_ingest.pipeline import ingerir_lei
+from chatrt_ingest.tabelas.pipeline_tabelas import (
+    URL_SVRS_CLASSIFICACAO,
+    URL_SVRS_CREDITO,
+    ingerir_tabelas,
+)
 from chatrt_ingest.vigencia.rascunho import gerar_rascunho
 from chatrt_ingest.vigencia.regras import carregar, para_yaml
 
@@ -234,6 +244,33 @@ def cmd_conferir_eval(_args: argparse.Namespace) -> None:
         raise SystemExit(1)
 
 
+def cmd_ingerir_tabelas(args: argparse.Namespace) -> None:
+    portal = PortalNFe()
+    itens = [
+        i
+        for i in portal.listar(LISTA_INFORMES_TECNICOS, RX_INFORME_TECNICO)
+        if i.numero == "2025.002" and i.vigente
+    ]
+    if not itens:
+        raise SystemExit("IT 2025.002: nenhuma versão vigente no Portal NF-e")
+    item = max(itens, key=lambda i: chave_versao(i.versao))
+    destino = DIR_BRUTO / "portal_nfe" / f"it2025.002_v{item.versao}.pdf"
+    if not destino.exists():
+        destino.write_bytes(portal.baixar_pdf(item.url))
+    classificacao = baixar(URL_SVRS_CLASSIFICACAO).decode("utf-8")
+    credito = baixar(URL_SVRS_CREDITO).decode("utf-8")
+    salvar_bruto("svrs", classificacao.encode("utf-8"), "html")
+    salvar_bruto("svrs", credito.encode("utf-8"), "html")
+    r = ingerir_tabelas(
+        _engine(), item, destino.read_bytes(), classificacao, credito, forcar=args.forcar
+    )
+    print(
+        f"IT 2025.002 v{r.versao}: {'já ingerido' if r.pulado else 'ingerido'} | CST {r.cst} | "
+        f"cClassTrib {r.cclasstrib} ({r.ligadas_a_lei} ligadas à LC 214) | cCredPres "
+        f"{r.ccredpres} | seções {r.secoes} | avisos {r.avisos[:5]}"
+    )
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
     print(f"embeddings gerados: {n}")
@@ -264,6 +301,8 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
     sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
+    tb = sub.add_parser("ingerir-tabelas", help="IT 2025.002: CST, cClassTrib, cCredPres")
+    tb.add_argument("--forcar", action="store_true")
     sub.add_parser("precedencia-nt", help="mesmo código de regra em mais de uma NT (ADR 0012)")
     at = sub.add_parser(
         "ingerir-atos", help="Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade"
@@ -290,6 +329,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_revisao_eval(args)
     elif args.cmd == "conferir-eval":
         cmd_conferir_eval(args)
+    elif args.cmd == "ingerir-tabelas":
+        cmd_ingerir_tabelas(args)
     elif args.cmd == "precedencia-nt":
         cmd_precedencia_nt(args)
     elif args.cmd == "ingerir-atos":

@@ -24,6 +24,8 @@ Uma regra de validação de NT ter texto publicado não quer dizer que a SEFAZ j
 
 Se a mesma regra aparece em mais de uma NT, vale a situação devolvida para a NT que prevalece; diga qual é e, se a anterior foi encerrada, a data. Ao falar de regras da NT 2026.005 (Simples Nacional), mostre também a obrigatoriedade legal do Simples devolvida pela ferramenta (para NF-e e NFC-e, 01/03/2027 pelo Ato Conjunto RFB/CGIBS nº 4/2026, art. 1º, § 1º, II) e sinalize quando a data legal e a técnica forem diferentes. Quando a obrigatoriedade legal vier como **incerta**, apresente as datas candidatas com os dispositivos de cada uma, sem escolher, e diga que a postura conservadora é se preparar para a data mais cedo.
 
+Para saber **desde quando um documento fiscal é obrigatório** (NF-e, NFC-e, NFCom…) para um contribuinte, use `consultar_obrigatoriedade` com o modelo, o CRT (1, 2 ou 4 = Simples; 3 = regime normal), a condição (geral, tributação monofásica, não contribuinte do ICMS) e a data de referência. Use-a sempre que a pergunta envolver obrigatoriedade de emissão, e também ao responder sobre regras de NT para o Simples (NT 2026.005), para mostrar a camada legal ao lado da técnica. Se o CRT ou a condição não estiverem na pergunta e as respostas forem diferentes, mostre cada uma ou pergunte. Para códigos de CST, cClassTrib e crédito presumido, use `consultar_tabela` e cite o trecho devolvido.
+
 Se a situação devolvida para uma regra trouxer o alerta de adiamento, escreva ao lado, sem reformular: "⚠️ há notícia oficial do CGIBS sobre adiamento de validações sem ato que liste as regras; confirme na SEFAZ".
 
 ## Análise de XML

@@ -90,6 +90,7 @@ api/.venv/bin/python -m chatrt_ingest embutir             # embeddings pendentes
 api/.venv/bin/python -m chatrt_ingest corpus              # ingerir + embutir
 api/.venv/bin/python -m chatrt_ingest ingerir-nt          # todas as versões das NTs (Portal NF-e)
 api/.venv/bin/python -m chatrt_ingest ingerir-atos        # Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade
+api/.venv/bin/python -m chatrt_ingest ingerir-tabelas     # IT 2025.002: CST, cClassTrib, cCredPres (SVRS)
 api/.venv/bin/python -m chatrt_ingest relatorio-nt        # diferenças por versão (docs/relatorios/)
 api/.venv/bin/python -m chatrt_ingest relatorio-ibscbs --versao 1.53  # grupo IBSCBS: heurística × leiaute
 api/.venv/bin/python -m chatrt_ingest precedencia-nt      # mesmo código de regra em mais de uma NT (ADR 0012)

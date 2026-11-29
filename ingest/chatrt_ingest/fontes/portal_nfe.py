@@ -19,12 +19,16 @@ from datetime import date
 
 BASE = "https://www.nfe.fazenda.gov.br/portal/"
 LISTA_NOTAS_TECNICAS = "04BIflQt1aY="
+LISTA_INFORMES_TECNICOS = "hXzemuyNHW4="
 UA = "Mozilla/5.0 (compatible; ChatRT-coletor/0.1)"
 
 _RX_ITEM = re.compile(
     r'<a[^>]+href="(exibirArquivo\.aspx\?conteudo=[^"]+)"[^>]*>(.*?)</a>', re.S | re.I
 )
 _RX_NT = re.compile(r"Nota\s+T[ée]cnica\s+(?:NT)?\s*(\d{4}\.\d{3})\W*v\.?\s*(\d+\.\d+[a-z]?)", re.I)
+RX_INFORME_TECNICO = _RX_IT = re.compile(
+    r"Informe\s+T[ée]cnico\s+(\d{4}\.\d{3})\W*v\.?\s*(\d+\.\d+[a-z]?)", re.I
+)
 _RX_PUBLICADA = re.compile(r"Publicad[ao]\s+em\s+(\d{2})/(\d{2})/(\d{4})", re.I)
 
 
@@ -48,13 +52,14 @@ def _url_arquivo(href: str) -> str:
     return BASE + "exibirArquivo.aspx?conteudo=" + urllib.parse.quote(token, safe="")
 
 
-def interpretar_lista(pagina_html: str) -> list[ItemPortal]:
+def interpretar_lista(pagina_html: str, rx: re.Pattern[str] = _RX_NT) -> list[ItemPortal]:
+    """Itens da lista do portal. `rx`: título de Nota Técnica (padrão) ou de Informe Técnico."""
     marco = pagina_html.find("Documentos não vigentes")
     itens: list[ItemPortal] = []
     vistos: set[tuple[str, str]] = set()
     for m in _RX_ITEM.finditer(pagina_html):
         titulo = _texto(m.group(2))
-        nt = _RX_NT.search(titulo)
+        nt = rx.search(titulo)
         if not nt:
             continue
         chave = (nt.group(1), nt.group(2))
@@ -98,14 +103,16 @@ class PortalNFe:
             dados: bytes = r.read()
         return dados
 
-    def listar(self, tipo_conteudo: str = LISTA_NOTAS_TECNICAS) -> list[ItemPortal]:
+    def listar(
+        self, tipo_conteudo: str = LISTA_NOTAS_TECNICAS, rx: re.Pattern[str] = _RX_NT
+    ) -> list[ItemPortal]:
         url = BASE + "listaConteudo.aspx?tipoConteudo=" + urllib.parse.quote(tipo_conteudo, safe="")
         bruto = self._get(url)
         try:
             pagina = bruto.decode("utf-8")
         except UnicodeDecodeError:
             pagina = bruto.decode("windows-1252", errors="replace")
-        return interpretar_lista(pagina)
+        return interpretar_lista(pagina, rx)
 
     def baixar_pdf(self, url: str) -> bytes:
         dados = self._get(url)

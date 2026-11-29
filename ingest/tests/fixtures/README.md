@@ -41,3 +41,12 @@ do CGIBS. Atos oficiais não têm proteção de direito autoral (Lei 9.610/98, a
 |---|---|
 | `ato_conjunto_rfb_cgibs_4_2026.pdf` | AC 4/2026 (DOU 31/07/2026): datas de obrigatoriedade dos DF-e |
 | `ato_conjunto_rfb_cgibs_7_2026.pdf` | AC 7/2026 (DOU 13/11/2026): altera o AC 4 ("(NR)", com linhas de pontos) |
+
+## Tabelas do IT 2025.002
+
+| arquivo | origem | o que cobre |
+|---|---|---|
+| `it2025002_v171_recorte.pdf` | IT 2025.002 v1.71 (Portal NF-e), p. 1 e 4 | capa e seções 01/02 |
+| `svrs_credito_presumido.html` | SVRS `/DFE/TabelaCreditoPresumido`, 29/11/2026, **arquivo completo** | 13 cCredPres, vigência por tributo, "Não informado" |
+| `svrs_classificacao_recorte.html` | SVRS `/DFE/ClassificacaoTributaria`, 29/11/2026 | **DERIVADO**: só o JSON `dadosOriginais` com 3 CSTs e até 3 cClassTrib de cada (o original tem 4 MB); objetos de navegação removidos |
+

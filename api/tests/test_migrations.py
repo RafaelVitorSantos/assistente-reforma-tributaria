@@ -68,6 +68,7 @@ def test_tabelas_criadas(conn: Connection) -> None:
         "obrigatoriedade_emissao",
         "nt_diferenca",
         "nt_campo",
+        "tabela_codigo",
     } <= tabelas
 
 
