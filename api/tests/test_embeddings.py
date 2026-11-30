@@ -140,3 +140,23 @@ def test_bge_m3_normaliza_e_mascara_consulta() -> None:
 def test_bge_m3_rejeita_outra_dimensao() -> None:
     with pytest.raises(ErroEmbedding, match="1024"):
         BgeM3LocalProvider(dimensao=768)
+
+
+def test_bge_m3_carga_concorrente_carrega_uma_vez() -> None:
+    import threading
+    import time
+
+    carregados: list[str] = []
+
+    def carregar(nome: str) -> ModeloFalso:
+        carregados.append(nome)
+        time.sleep(0.05)  # janela em que outra thread poderia carregar de novo
+        return ModeloFalso()
+
+    p = BgeM3LocalProvider(carregar=carregar)
+    threads = [threading.Thread(target=p.embutir_consulta, args=("x",)) for _ in range(4)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert carregados == ["BAAI/bge-m3"]

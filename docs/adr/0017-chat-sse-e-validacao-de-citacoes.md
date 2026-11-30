@@ -20,7 +20,7 @@
    | evento | dados |
    |---|---|
    | `inicio` | conversa_id, mensagem_usuario_id, data_referencia |
-   | `ferramenta` | nome, estado (`chamada`/`resultado`), erro |
+   | `ferramenta` | nome, estado (`chamada`/`resultado`), erro; na chamada, a entrada que o modelo enviou |
    | `citacao` | metadados do trecho: norma, versão, caminho, dispositivo, vigência, link, texto (até 1.500 caracteres) |
    | `texto` | pedaço da resposta, já sem citações inválidas |
    | `citacao_removida` | marcador inválido retirado do texto |

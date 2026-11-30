@@ -5,7 +5,7 @@ Eventos SSE (`event:` + `data:` JSON), na ordem em que acontecem:
 | evento | dados |
 |---|---|
 | `inicio` | conversa_id, mensagem_usuario_id, data_referencia |
-| `ferramenta` | nome, estado (chamada/resultado), erro |
+| `ferramenta` | nome, estado (chamada/resultado), erro, entrada (na chamada) |
 | `citacao` | metadados do trecho citado (chega antes do texto que contém o marcador) |
 | `texto` | pedaço da resposta, já sem citações inválidas |
 | `citacao_removida` | marcador inválido retirado do texto |

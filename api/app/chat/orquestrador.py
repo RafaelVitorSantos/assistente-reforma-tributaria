@@ -79,6 +79,7 @@ class FerramentaEvento:
     nome: str
     estado: str  # "chamada" | "resultado"
     erro: bool = False
+    entrada: dict[str, Any] | None = None  # só na chamada (consulta do modelo, para a UI)
 
 
 @dataclass(frozen=True)
@@ -236,7 +237,7 @@ class ServicoChat:
                         yield saida
                 elif isinstance(ev, FerramentaChamada):
                     est.ferramentas += 1
-                    yield FerramentaEvento(ev.nome, "chamada")
+                    yield FerramentaEvento(ev.nome, "chamada", entrada=ev.entrada)
                 elif isinstance(ev, FerramentaResultado):
                     _anotar_ordem(est, ctx.recuperados)
                     yield FerramentaEvento(ev.nome, "resultado", ev.erro)

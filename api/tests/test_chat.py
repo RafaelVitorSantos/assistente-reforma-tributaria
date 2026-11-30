@@ -121,6 +121,8 @@ def test_turno_valida_citacoes_e_persiste(cliente_basico: Any) -> None:
     assert texto == f"A CBS é cobrada a 0,9% em 2026 [[fonte:{chip['id']}]] e outra coisa ."
     assert chip["norma"] == "LC TESTE" and chip["dispositivo"] == "art346"
     assert ("citacao_removida", {"marcador": "fonte:999999"}) in eventos
+    chamada = next(d for n, d in eventos if n == "ferramenta" and d["estado"] == "chamada")
+    assert chamada["entrada"] == {"consulta": "alíquota de teste da CBS"}
     fim = eventos[-1][1]
     assert fim["citacoes_validas"] == 1 and fim["citacoes_invalidas"] == 1
     assert fim["uso"]["input_tokens"] == 10 and fim["uso"]["ferramentas"] == 1
