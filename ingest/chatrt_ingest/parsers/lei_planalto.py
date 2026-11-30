@@ -452,6 +452,32 @@ class _Pilha:
 # Parser
 
 
+def pares_titulo_codigos(linhas: list[tuple[str, bool]]) -> list[tuple[str, bool]] | None:
+    """Tabela de UMA coluna que alterna categoria e códigos (LC 214, Anexo XVII: "Veículos" /
+    "87.03; 8704.21…"). Junta cada categoria com a linha de códigos seguinte: "Veículos: 87.03; …".
+    Devolve None se a tabela não tem esse formato (aí a 1ª linha é o cabeçalho, como antes)."""
+    if len(linhas) < 2 or any(" | " in t for t, _ in linhas):
+        return None
+    if re.match(r"^\d", linhas[0][0]) or not any(re.match(r"^\d", t) for t, _ in linhas[1:]):
+        return None
+    pares: list[tuple[str, bool]] = []
+    titulo: tuple[str, bool] | None = None
+    for t, riscada in linhas:
+        if re.match(r"^\d", t):
+            if titulo is not None:
+                pares.append((f"{titulo[0]}: {t}", titulo[1] and riscada))
+                titulo = None
+            else:
+                pares.append((t, riscada))
+        else:
+            if titulo is not None:
+                pares.append(titulo)
+            titulo = (t, riscada)
+    if titulo is not None:
+        pares.append(titulo)
+    return pares
+
+
 class _Parser:
     def __init__(self) -> None:
         self.dispositivos: dict[str, Dispositivo] = {}
@@ -561,9 +587,14 @@ class _Parser:
             linhas.append((texto, bool(segs) and all(r for _, r in segs)))
         if not linhas:
             return
-        cabecalho = linhas[0][0]
         tok, nome = self.anexo
-        for i, (linha, riscada) in enumerate(linhas[1:], start=1):
+        pares = pares_titulo_codigos(linhas)
+        if pares is not None:
+            # tabela de 1 coluna "categoria / códigos" (LC 214, Anexo XVII): sem linha de cabeçalho
+            cabecalho, corpo = None, pares
+        else:
+            cabecalho, corpo = linhas[0][0], linhas[1:]
+        for i, (linha, riscada) in enumerate(corpo, start=1):
             revogada = riscada or self.anexo_revogado
             self._emitir(
                 Dispositivo(
@@ -573,7 +604,7 @@ class _Parser:
                     ordem=0,
                     rotulo=f"linha {i}",
                     texto="" if revogada else linha,
-                    contexto=f"{nome} › {cabecalho}",
+                    contexto=f"{nome} › {cabecalho}" if cabecalho else nome,
                     anotacoes=list(self.anexo_anotacoes),
                     redacoes_anteriores=[linha] if revogada else [],
                     revogado=revogada,

@@ -16,48 +16,8 @@ from pathlib import Path
 from typing import Any
 
 import yaml
+from app.busca.dispositivo import chave_da_fonte, romano
 from sqlalchemy import Engine, text
-
-_ROMANOS = {"I": 1, "V": 5, "X": 10, "L": 50, "C": 100}
-
-
-def _romano(s: str) -> int:
-    total = 0
-    for i, c in enumerate(s):
-        v = _ROMANOS[c]
-        total += -v if i + 1 < len(s) and _ROMANOS[s[i + 1]] > v else v
-    return total
-
-
-def chave_da_fonte(dispositivo: str) -> str | None:
-    """'art. 1º § 1º II' -> 'art1.par1.inc2'; 'regra UB12-10' -> 'regra:UB12-10'."""
-    d = re.sub(r"\(mod[^)]*\)", "", dispositivo).strip()
-    if m := re.match(r"regra\s+(\S+)$", d):
-        return f"regra:{m.group(1)}"
-    if m := re.match(r"se[çc][ãa]o\s+(\S+)$", d, re.I):
-        return f"secao:{m.group(1)}"
-    if m := re.match(r"Anexo\s+([IVXLC]+)$", d, re.I):
-        return f"anexo{_romano(m.group(1).upper())}"
-    # "art. 2º (ADCT art. 126)": texto citado dentro da norma -> "art2.cit.art126"
-    d = re.sub(r"\((?:ADCT|CF)\s+(art\.\s*\d+[^)]*)\)", r" cit \1", d)
-    partes: list[str] = []
-    for tok in re.findall(
-        r"\bcit\b|art\.\s*\d+(?:-[A-Z])?|§\s*\d+|par[áa]grafo [úu]nico|[IVXLC]+|\b[a-z]\b", d
-    ):
-        if tok == "cit":
-            partes.append("cit")
-        elif tok.startswith("art"):
-            num = re.sub(r"art\.\s*", "", tok).lower()  # "81-A" -> "81-a"
-            partes.append(f"art{num}")
-        elif tok.startswith("§"):
-            partes.append(f"par{tok[1:].strip()}")
-        elif tok.lower().startswith("par"):
-            partes.append("parunico")
-        elif re.fullmatch(r"[IVXLC]+", tok):
-            partes.append(f"inc{_romano(tok)}")
-        else:
-            partes.append(f"al{tok}")
-    return ".".join(partes) or None
 
 
 @dataclass
@@ -82,7 +42,7 @@ def resolver(engine: Engine, fonte: str, data_ref: date) -> Resolucao:
         resto = fonte[len(ident) :].strip()
         if m := re.match(r"Anexo\s+([IVXLC]+)\s+item\s+(\d+)$", resto, re.I):
             # item do anexo = 1ª coluna da linha da tabela (não é o índice: l100 = item 101)
-            prefixo = f"anexo{_romano(m.group(1).upper())}"
+            prefixo = f"anexo{romano(m.group(1).upper())}"
             linhas_item = c.execute(
                 text("""SELECT t.id, t.chave_dispositivo FROM trecho t
                 JOIN documento_fonte d ON d.id = t.documento_id

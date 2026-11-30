@@ -2,7 +2,7 @@
 
     python -m chatrt_ingest rascunho-vigencia [--fonte lc214 ...] [--sobrescrever]
     python -m chatrt_ingest ingerir [--fonte lc214 ...] [--arquivo pagina.htm]
-    python -m chatrt_ingest embutir [--lote 256]
+    python -m chatrt_ingest embutir [--lote 256] [--semear-cache]
     python -m chatrt_ingest corpus            # ingere o corpus inicial na ordem certa e embute
     python -m chatrt_ingest ingerir-nt [--nt 2025.002 ...]  # todas as versões, do Portal NF-e
 
@@ -25,7 +25,7 @@ from sqlalchemy import Engine, create_engine, text
 
 from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
 from chatrt_ingest.cobertura import relatorio as relatorio_cobertura
-from chatrt_ingest.embutir import embutir_pendentes
+from chatrt_ingest.embutir import embutir_pendentes, semear_cache
 from chatrt_ingest.eval_conferir import conferir as conferir_eval
 from chatrt_ingest.eval_conferir import revisao as revisao_eval
 from chatrt_ingest.fontes.catalogo import CATALOGO, DIR_VIGENCIA, ORDEM_CORPUS, FonteLei
@@ -282,8 +282,15 @@ def cmd_avaliar_busca(args: argparse.Namespace) -> None:
 
 
 def cmd_embutir(args: argparse.Namespace) -> None:
-    n = embutir_pendentes(_engine(), criar_provider(get_settings()), lote=args.lote)
-    print(f"embeddings gerados: {n}")
+    provider = criar_provider(get_settings())
+    if getattr(args, "semear_cache", False):
+        lidos = semear_cache(_engine(), provider.identificador)
+        print(f"cache semeado a partir de {lidos} trechos já embutidos")
+    r = embutir_pendentes(_engine(), provider, lote=getattr(args, "lote", 256))
+    print(
+        f"embeddings: {r.trechos} trechos, {r.calculados} textos calculados, "
+        f"{r.reaproveitados} trechos do cache"
+    )
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -298,6 +305,11 @@ def main(argv: list[str] | None = None) -> None:
     i.add_argument("--arquivo")
     e = sub.add_parser("embutir", help="gera embeddings pendentes")
     e.add_argument("--lote", type=int, default=256)
+    e.add_argument(
+        "--semear-cache",
+        action="store_true",
+        help="antes, copia para o cache os vetores já gravados em trechos (uso único)",
+    )
     nt = sub.add_parser("ingerir-nt", help="ingere todas as versões de NTs do Portal NF-e")
     nt.add_argument("--nt", action="append", choices=sorted(FONTES_NT))
     rel = sub.add_parser("relatorio-nt", help="relatório de diferenças por versão (Markdown)")

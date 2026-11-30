@@ -54,7 +54,7 @@ def banco_limpo(engine: Engine) -> Engine:
         conn.execute(
             text(
                 "TRUNCATE citacao, recuperacao, mensagem, conversa, regra_validacao, "
-                "trecho, ingestao_log, documento_fonte RESTART IDENTITY CASCADE"
+                "trecho, ingestao_log, documento_fonte, embedding_cache RESTART IDENTITY CASCADE"
             )
         )
     return engine

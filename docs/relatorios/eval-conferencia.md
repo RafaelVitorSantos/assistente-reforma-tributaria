@@ -4,8 +4,8 @@ Gerado por `python -m chatrt_ingest conferir-eval`. 30 perguntas. Uma fonte reso
 
 | id | data | abster | fonte esperada | resultado |
 |---|---|---|---|---|
-| rt-001 | 2026-11-28 | não | LC 214/2025 art. 346 | ok: `art346`, 1 trecho(s), versão planalto-2026-11-28.3 |
-| rt-001 | 2026-11-28 | não | LC 214/2025 art. 343 | ok: `art343`, 4 trecho(s), versão planalto-2026-11-28.3 |
+| rt-001 | 2026-11-28 | não | LC 214/2025 art. 346 | ok: `art346`, 1 trecho(s), versão planalto-2026-11-29 |
+| rt-001 | 2026-11-28 | não | LC 214/2025 art. 343 | ok: `art343`, 4 trecho(s), versão planalto-2026-11-29 |
 | rt-003 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º | ok: `art1.par1`, 3 trecho(s), versão 2026-11-13 |
 | rt-003 | 2026-11-28 | não | NT 2025.002 (mod 55) regra UB12-10 | ok: `regra:UB12-10`, 1 trecho(s), versão 1.53 |
 | rt-003 | 2026-11-28 | não | NT 2026.005 regra W59h-10 | ok: `regra:W59h-10`, 1 trecho(s), versão 1.00 |
@@ -13,14 +13,14 @@ Gerado por `python -m chatrt_ingest conferir-eval`. 30 perguntas. Uma fonte reso
 | rt-004 | 2026-11-01 | não | NT 2025.002 (mod 55) regra UB12-10 | ok: `regra:UB12-10`, 1 trecho(s), versão 1.53 |
 | rt-005 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º | ok: `art1.par1`, 3 trecho(s), versão 2026-11-13 |
 | rt-005 | 2026-11-28 | não | NT 2026.005 (mod 55) seção 2.3 | ok: `secao:2.3`, 1 trecho(s), versão 1.00 |
-| rt-006 | 2026-01-10 | não | LC 214/2025 art. 146 | ok: `art146`, 7 trecho(s), versão planalto-2026-11-28.3 |
+| rt-006 | 2026-01-10 | não | LC 214/2025 art. 146 | ok: `art146`, 7 trecho(s), versão planalto-2026-11-29 |
 | rt-006 | 2026-01-10 | não | LC 214/2025 Anexo XIV item 1 | ok: `anexo14`, 1 trecho(s): anexo14.t1.l1 |
-| rt-007 | 2026-02-01 | não | LC 214/2025 art. 146 | ok: `art146`, 15 trecho(s), versão planalto-2026-11-28.3 |
-| rt-007 | 2026-02-01 | não | LC 214/2025 art. 146 § 3º | ok: `art146.par3`, 1 trecho(s), versão planalto-2026-11-28.3 |
+| rt-007 | 2026-02-01 | não | LC 214/2025 art. 146 | ok: `art146`, 15 trecho(s), versão planalto-2026-11-29 |
+| rt-007 | 2026-02-01 | não | LC 214/2025 art. 146 § 3º | ok: `art146.par3`, 1 trecho(s), versão planalto-2026-11-29 |
 | rt-007 | 2026-02-01 | não | LC 227/2026 art. 181 | ok: `art181`, 28 trecho(s), versão planalto-2026-11-28.3 |
-| rt-008 | 2026-01-05 | não | LC 214/2025 art. 168 | ok: `art168`, 19 trecho(s), versão planalto-2026-11-28.3 |
-| rt-008 | 2026-01-05 | não | LC 214/2025 art. 544 III | ok: `art544.inc3`, 1 trecho(s), versão planalto-2026-11-28.3 |
-| rt-008 | 2026-01-05 | não | LC 214/2025 art. 544 VI | ok: `art544.inc6`, 1 trecho(s), versão planalto-2026-11-28.3 |
+| rt-008 | 2026-01-05 | não | LC 214/2025 art. 168 | ok: `art168`, 19 trecho(s), versão planalto-2026-11-29 |
+| rt-008 | 2026-01-05 | não | LC 214/2025 art. 544 III | ok: `art544.inc3`, 1 trecho(s), versão planalto-2026-11-29 |
+| rt-008 | 2026-01-05 | não | LC 214/2025 art. 544 VI | ok: `art544.inc6`, 1 trecho(s), versão planalto-2026-11-29 |
 | rt-009 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 1º II | ok: `art1.par1.inc2`, 1 trecho(s), versão 2026-11-13 |
 | rt-009 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º | ok: `art1.par2`, 1 trecho(s), versão 2026-11-13 |
 | rt-010 | 2026-11-28 | não | NT 2026.005 regra W59h-10 | ok: `regra:W59h-10`, 1 trecho(s), versão 1.00 |
@@ -31,8 +31,10 @@ Gerado por `python -m chatrt_ingest conferir-eval`. 30 perguntas. Uma fonte reso
 | rt-013 | 2026-11-28 | não | NT 2025.002 regra 2P12-10 | ok: `regra:2P12-10`, 1 trecho(s), versão 1.53 |
 | rt-013 | 2026-11-28 | não | NT 2025.002 regra 2P21-10 | ok: `regra:2P21-10`, 1 trecho(s), versão 1.53 |
 | rt-014 | 2026-11-28 | não | NT 2026.002 regra W16-40 | ok: `regra:W16-40`, 1 trecho(s), versão 1.11 |
+| rt-015 | 2026-11-28 | não | NT 2026.010 seção 1 | ok: `secao:1`, 1 trecho(s), versão 1.00 |
 | rt-015 | 2026-11-28 | não | NT 2026.010 seção 4.1 | ok: `secao:4.1`, 1 trecho(s), versão 1.00 |
 | rt-015 | 2026-11-28 | não | NT 2026.010 seção 4.3 | ok: `secao:4.3`, 1 trecho(s), versão 1.00 |
+| rt-015 | 2026-11-28 | não | NT 2026.010 cronograma | ok: `cronograma`, 1 trecho(s), versão 1.00 |
 | rt-016 | 2026-11-28 | não | NT 2026.006 regra YC03-10 | ok: `regra:YC03-10`, 1 trecho(s), versão 1.01 |
 | rt-017 | 2026-11-28 | não | NT 2026.008 regra NB01-30 | ok: `regra:NB01-30`, 1 trecho(s), versão 1.01 |
 | rt-018 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º X | ok: `art1.inc10`, 1 trecho(s), versão 2026-11-13 |
@@ -43,15 +45,15 @@ Gerado por `python -m chatrt_ingest conferir-eval`. 30 perguntas. Uma fonte reso
 | rt-020 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º § 2º | ok: `art1.par2`, 1 trecho(s), versão 2026-11-13 |
 | rt-020 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º I | ok: `art1.inc1`, 1 trecho(s), versão 2026-11-13 |
 | rt-021 | 2026-11-28 | não | Ato Conjunto RFB/CGIBS 4/2026 art. 1º II | ok: `art1.inc2`, 1 trecho(s), versão 2026-11-13 |
-| rt-022 | 2026-11-28 | não | LC 214/2025 art. 26 | ok: `art26`, 52 trecho(s), versão planalto-2026-11-28.3 |
-| rt-023 | 2026-11-28 | não | LC 214/2025 art. 128 I | ok: `art128.inc1`, 1 trecho(s), versão planalto-2026-11-28.3 |
-| rt-023 | 2026-11-28 | não | LC 214/2025 art. 128 V | ok: `art128.inc5`, 1 trecho(s), versão planalto-2026-11-28.3 |
-| rt-024 | 2026-11-28 | não | LC 214/2025 art. 125 | ok: `art125`, 2 trecho(s), versão planalto-2026-11-28.3 |
-| rt-025 | 2026-11-28 | não | LC 214/2025 art. 31 | ok: `art31`, 10 trecho(s), versão planalto-2026-11-28.3 |
+| rt-022 | 2026-11-28 | não | LC 214/2025 art. 26 | ok: `art26`, 52 trecho(s), versão planalto-2026-11-29 |
+| rt-023 | 2026-11-28 | não | LC 214/2025 art. 128 I | ok: `art128.inc1`, 1 trecho(s), versão planalto-2026-11-29 |
+| rt-023 | 2026-11-28 | não | LC 214/2025 art. 128 V | ok: `art128.inc5`, 1 trecho(s), versão planalto-2026-11-29 |
+| rt-024 | 2026-11-28 | não | LC 214/2025 art. 125 | ok: `art125`, 2 trecho(s), versão planalto-2026-11-29 |
+| rt-025 | 2026-11-28 | não | LC 214/2025 art. 31 | ok: `art31`, 10 trecho(s), versão planalto-2026-11-29 |
 | rt-026 | 2026-11-28 | não | EC 132/2023 art. 2º (ADCT art. 126) | ok: `art2.cit.art126`, 8 trecho(s), versão planalto-2026-11-28.3 |
 | rt-026 | 2026-11-28 | não | EC 132/2023 art. 2º (ADCT art. 129) | ok: `art2.cit.art129`, 1 trecho(s), versão planalto-2026-11-28.3 |
 | rt-026 | 2026-11-28 | não | EC 132/2023 art. 2º (ADCT art. 127) | ok: `art2.cit.art127`, 2 trecho(s), versão planalto-2026-11-28.3 |
-| rt-027 | 2026-11-28 | não | LC 214/2025 art. 409 | ok: `art409`, 10 trecho(s), versão planalto-2026-11-28.3 |
+| rt-027 | 2026-11-28 | não | LC 214/2025 art. 409 | ok: `art409`, 10 trecho(s), versão planalto-2026-11-29 |
 | rt-027 | 2026-11-28 | não | EC 132/2023 art. 2º (ADCT art. 126) I b | ok: `art2.cit.art126.inc1.alb`, 1 trecho(s), versão planalto-2026-11-28.3 |
 | rt-028 | 2026-11-28 | não | LC 227/2026 art. 182 II | ok: `art182.inc2`, 1 trecho(s), versão planalto-2026-11-28.3 |
 | rt-029 | 2026-11-28 | sim | — | ok (abstenção) |

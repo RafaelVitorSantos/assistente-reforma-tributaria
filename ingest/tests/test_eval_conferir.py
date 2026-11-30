@@ -1,8 +1,7 @@
 """Resolvedor das fontes do eval (formato em eval/README.md)."""
 
 import pytest
-
-from chatrt_ingest.eval_conferir import chave_da_fonte
+from app.busca.dispositivo import chave_da_fonte
 
 
 @pytest.mark.parametrize(
@@ -19,6 +18,9 @@ from chatrt_ingest.eval_conferir import chave_da_fonte
         ("(mod 55) regra UB12-10", "regra:UB12-10"),
         ("seção 4.2", "secao:4.2"),
         ("Anexo XIV", "anexo14"),
+        ("cronograma", "cronograma"),
+        ("cClassTrib 000001", "cclasstrib:000001"),
+        ("CST 410", "cst:410"),
     ],
 )
 def test_chave_da_fonte(dispositivo: str, chave: str) -> None:

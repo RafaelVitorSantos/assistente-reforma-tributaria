@@ -227,6 +227,13 @@ def test_ingestao_de_versoes_com_vigencia_e_diferencas(banco_limpo: Engine, tmp_
             WHERE d.versao = '1.52' AND t.chave_dispositivo = 'regra:UB12-10'""")
         ).scalar()
         assert (vig.lower, vig.upper) == (date(2026, 10, 1), date(2026, 10, 30))
+        # cronograma citável, com a mesma janela do texto
+        crono = c.execute(
+            text("""SELECT t.texto FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+            WHERE d.versao = '1.53' AND t.chave_dispositivo = 'cronograma'""")
+        ).scalar_one()
+        assert crono.startswith("Histórico de alterações / cronograma da NT 2025.002 v1.53")
+        assert "produção" in crono
 
 
 @pytest.mark.integracao

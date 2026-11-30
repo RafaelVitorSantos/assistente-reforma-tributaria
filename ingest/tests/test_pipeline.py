@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from sqlalchemy import Engine, text
 
-from chatrt_ingest.embutir import embutir_pendentes, texto_para_embedding
+from chatrt_ingest.embutir import embutir_pendentes, semear_cache, texto_para_embedding
 from chatrt_ingest.fontes.catalogo import CATALOGO, FonteLei
 from chatrt_ingest.pipeline import ErroIngestao, ingerir_lei
 
@@ -158,8 +158,9 @@ class ProviderFalso:
 def test_embutir_e_retomavel(banco_limpo: Engine) -> None:
     r = _ingerir(banco_limpo)
     p = ProviderFalso()
-    assert embutir_pendentes(banco_limpo, p, lote=40) == r.trechos  # type: ignore[attr-defined]
-    assert embutir_pendentes(banco_limpo, p, lote=40) == 0  # nada pendente
+    feito = embutir_pendentes(banco_limpo, p, lote=40)
+    assert feito.trechos == r.trechos  # type: ignore[attr-defined]
+    assert embutir_pendentes(banco_limpo, p, lote=40).trechos == 0  # nada pendente
     assert any(t.startswith("LC 214/2025 › art. 346\n") for t in p.textos)
     with banco_limpo.connect() as c:
         assert c.execute(text("SELECT count(*) FROM trecho WHERE embedding IS NULL")).scalar() == 0
@@ -196,10 +197,72 @@ def test_embutir_ignora_versoes_substituidas(banco_limpo: Engine, tmp_path: Path
         (FIXTURES / "lc214_recorte.html").read_bytes(),
         baixar_fn=_baixar_fake,
     )
-    assert embutir_pendentes(banco_limpo, ProviderFalso(), lote=500) == nova.trechos
+    assert embutir_pendentes(banco_limpo, ProviderFalso(), lote=500).trechos == nova.trechos
     with banco_limpo.connect() as c:
         pendentes_antigos = c.execute(
             text("""SELECT count(*) FROM trecho t JOIN documento_fonte d
             ON d.id = t.documento_id WHERE d.status = 'substituido' AND t.embedding IS NULL""")
         ).scalar()
         assert pendentes_antigos > 0  # a versão antiga ficou sem vetor, de propósito
+
+
+def _trechos_embutidos(engine: Engine) -> dict[str, list[float]]:
+    with engine.connect() as c:
+        return {
+            r.chave: r.v
+            for r in c.execute(
+                text("SELECT chave_dispositivo AS chave, embedding::text AS v FROM trecho")
+            )
+        }
+
+
+def test_cache_reaproveita_texto_identico_e_sobrevive_a_reingestao(banco_limpo: Engine) -> None:
+    r = _ingerir(banco_limpo)
+    p = ProviderFalso()
+    primeiro = embutir_pendentes(banco_limpo, p, lote=40)
+    # um cálculo por texto distinto, nunca dois para o mesmo texto embutido
+    assert primeiro.calculados == len(set(p.textos)) == len(p.textos) <= r.trechos  # type: ignore[attr-defined]
+    antes = _trechos_embutidos(banco_limpo)
+    # reingestão do zero: os trechos somem, o cache fica
+    with banco_limpo.begin() as c:
+        c.execute(text("TRUNCATE trecho, documento_fonte RESTART IDENTITY CASCADE"))
+    _ingerir(banco_limpo)
+    p2 = ProviderFalso()
+    segundo = embutir_pendentes(banco_limpo, p2, lote=40)
+    assert p2.textos == [] and segundo.calculados == 0
+    assert segundo.reaproveitados == segundo.trechos == primeiro.trechos
+    assert _trechos_embutidos(banco_limpo) == antes
+
+
+def test_cache_distingue_contexto_e_modelo(banco_limpo: Engine) -> None:
+    _ingerir(banco_limpo)
+    embutir_pendentes(banco_limpo, ProviderFalso(), lote=500)
+    with banco_limpo.begin() as c:
+        # mesmo texto, contexto diferente: hash diferente, recalcula
+        c.execute(
+            text("""UPDATE trecho SET contexto = coalesce(contexto, '') || ' (alterado)',
+                    embedding = NULL, embedding_modelo = NULL
+                    WHERE id = (SELECT min(id) FROM trecho)""")
+        )
+    p = ProviderFalso()
+    assert embutir_pendentes(banco_limpo, p, lote=500).calculados == 1
+    assert "(alterado)" in p.textos[0]
+
+    class OutroModelo(ProviderFalso):
+        identificador = "teste/outro@1024"
+
+    outro = OutroModelo()
+    res = embutir_pendentes(banco_limpo, outro, lote=500)
+    assert res.reaproveitados == 0 and res.calculados == len(outro.textos) > 0
+
+
+def test_semear_cache_a_partir_dos_trechos(banco_limpo: Engine) -> None:
+    _ingerir(banco_limpo)
+    embutir_pendentes(banco_limpo, ProviderFalso(), lote=500)
+    with banco_limpo.begin() as c:
+        c.execute(text("TRUNCATE embedding_cache"))
+    assert semear_cache(banco_limpo, ProviderFalso.identificador) > 0
+    with banco_limpo.begin() as c:
+        c.execute(text("UPDATE trecho SET embedding = NULL, embedding_modelo = NULL"))
+    p = ProviderFalso()
+    assert embutir_pendentes(banco_limpo, p, lote=500).calculados == 0 and p.textos == []

@@ -234,11 +234,13 @@ perguntas:
       Sim (NT 2026.010 v1.00): novo bloco de totais "Total do IBS/CBS/IS" após o "Total do ICMS/IPI"
       (seção 4.1); CRT e área para o tipo de regime de apuração no quadro do emitente (4.2); por item,
       cClassTrib, base, alíquotas e valores de IBS UF, IBS Município, CBS e IS (4.3). Produção do novo
-      leiaute: 01/12/2026 (cronograma da NT). O DANFE não tem regra de validação: não há
+      leiaute: 01/12/2026 (cronograma da NT, trecho citável). O DANFE não tem regra de validação: não há
       regra_vigencia.
     fontes_esperadas:
+      - "NT 2026.010 seção 1"
       - "NT 2026.010 seção 4.1"
       - "NT 2026.010 seção 4.3"
+      - "NT 2026.010 cronograma"
     deve_abster: false
     validado: false
 
