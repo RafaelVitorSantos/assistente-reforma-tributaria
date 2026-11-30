@@ -308,6 +308,18 @@ def cmd_avaliar_busca(args: argparse.Namespace) -> None:
     print(f"eval de recuperação gravado em {destino}")
 
 
+def cmd_avaliar_chat(args: argparse.Namespace) -> None:
+    from chatrt_ingest.avaliar_chat import avaliar as avaliar_chat
+
+    md, resultados = avaliar_chat(Path("eval/perguntas.yaml"), args.ids or None)
+    destino = Path("docs/relatorios/eval-llm.md")
+    destino.write_text(md, encoding="utf-8")
+    invalidas = sum(r.citacoes_invalidas for r in resultados)
+    print(f"eval do LLM gravado em {destino}: {invalidas} citação(ões) alucinada(s)")
+    if invalidas:
+        sys.exit(1)  # citação alucinada é falha grave (PROMPT.md)
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     provider = criar_provider(get_settings())
     if getattr(args, "semear_cache", False):
@@ -351,6 +363,8 @@ def main(argv: list[str] | None = None) -> None:
     av.add_argument("--reranker", action="store_true", help="mede também com o cross-encoder")
     av.add_argument("--k", type=int, default=10)
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
+    ac = sub.add_parser("avaliar-chat", help="eval do LLM: citação, abstenção, alucinação (custa)")
+    ac.add_argument("--ids", nargs="*", help="só estas perguntas (rt-001 …)")
     sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
     tb = sub.add_parser("ingerir-tabelas", help="IT 2025.002: CST, cClassTrib, cCredPres")
@@ -389,6 +403,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_ingerir_tabelas(args)
     elif args.cmd == "precedencia-nt":
         cmd_precedencia_nt(args)
+    elif args.cmd == "avaliar-chat":
+        cmd_avaliar_chat(args)
     elif args.cmd == "ingerir-avisos":
         cmd_ingerir_avisos(args)
     elif args.cmd == "ingerir-atos":
