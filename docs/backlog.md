@@ -38,7 +38,11 @@ top-50 na busca só vetorial (BGE-M3), em 1º no full-text e em 9º na fusão RR
   cuja linha as contém geometricamente, e não à última regra lida. Isso reduz o ruído nas "alteradas"
   (ex.: v1.30→v1.31, 48 alteradas para cerca de 10 citadas no cronograma). Ver
   `docs/relatorios/nt-2025.002-nfe-diferencas.md`.
-- Agendamento diário do coletor e tela admin (Fase 4).
+- Agendamento diário do coletor e tela admin (Fase 4). O coletor inclui os **avisos do Portal
+  DF-e** (https://dfe-portal.svrs.rs.gov.br/Nfe/Avisos; decisão de 30/11/2026, ADR 0019): baixar a
+  página, ingerir os avisos novos (hash do texto), aplicar os efeitos curados e mostrar na tela
+  admin a lista de "curadoria pendente" (aviso recente sobre produção ou adiamento de NT sem efeito
+  em `efeitos.yaml`).
 - Reranking opcional na busca híbrida (Fase 2).
 
 ## Pendências da ingestão de NTs (28/11/2026)

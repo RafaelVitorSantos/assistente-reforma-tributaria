@@ -55,10 +55,82 @@ class ConsultaAnalisada:
     expansoes: list[str] = field(default_factory=list)  # termos equivalentes acrescentados
     chaves: list[str] = field(default_factory=list)  # chave_dispositivo exatas
     termos_exatos: list[str] = field(default_factory=list)  # para o índice literal (pt_simples)
+    # normas citadas pelo número, como padrão de identificador ("LC 227/%", "EC 132/%")
+    normas: list[str] = field(default_factory=list)
+    visao_geral: bool = False  # "me explique a LC 227", "principais temas da LC 227/2026"
 
     @property
     def texto_expandido(self) -> str:
         return " ".join([self.original, *self.expansoes])
+
+
+_RX_NORMA = re.compile(
+    r"\b(?P<tipo>LC|EC|Lei\s+Complementar|Emenda\s+Constitucional)\s*(?:n[º°o.]?\s*)?"
+    r"(?P<num>\d{2,3})(?:\s*/\s*\d{4})?\b",
+    re.I,
+)
+_RX_ATO = re.compile(
+    r"\bAto\s+Conjunto(?:\s+RFB\s*/\s*CGIBS)?\s*(?:n[º°o.]?\s*)?(?P<num>\d{1,2})(?:\s*/\s*\d{4})?\b",
+    re.I,
+)
+# sobre o texto normalizado (sem acento, minúsculas)
+_RX_VISAO_GERAL = re.compile(
+    r"\b(explique|explica|explicar|resum\w*|visao geral|panorama|do que trata|trata de que|"
+    r"sobre o que|principais (temas|pontos|assuntos|mudancas)|temas|o que e a|o que e o|"
+    r"o que diz a|o que diz o|fale sobre|me fale|introducao)\b"
+)
+
+
+_PALAVRAS_VAZIAS = frozenset(
+    [
+        "que",
+        "qual",
+        "quais",
+        "sobre",
+        "para",
+        "com",
+        "uma",
+        "umas",
+        "uns",
+        "dos",
+        "das",
+        "nos",
+        "nas",
+        "pela",
+        "pelo",
+        "pelos",
+        "pelas",
+        "isso",
+        "essa",
+        "esse",
+        "esta",
+        "este",
+        "voce",
+        "me",
+        "nos",
+        "lei",
+        "complementar",
+        "emenda",
+        "constitucional",
+        "ato",
+        "conjunto",
+        "rfb",
+        "cgibs",
+        "norma",
+        "nova",
+        "novo",
+        "dela",
+        "dele",
+        "seus",
+        "suas",
+        "sua",
+        "seu",
+        "tem",
+        "trata",
+        "traz",
+        "diz",
+    ]
+)
 
 
 def analisar(pergunta: str) -> ConsultaAnalisada:
@@ -84,4 +156,17 @@ def analisar(pergunta: str) -> ConsultaAnalisada:
     for m in _RX_CREDPRES.finditer(pergunta):
         c.chaves.append(f"ccredpres:{m.group(1)}")
     c.chaves = list(dict.fromkeys(c.chaves))
+    for m in _RX_NORMA.finditer(pergunta):
+        sigla = "EC" if m.group("tipo").lower().startswith(("ec", "emenda")) else "LC"
+        c.normas.append(f"{sigla} {m.group('num')}/%")
+    for m in _RX_ATO.finditer(pergunta):
+        c.normas.append(f"Ato Conjunto RFB/CGIBS {m.group('num')}/%")
+    c.normas = list(dict.fromkeys(c.normas))
+    # visão geral: a pergunta é sobre a norma em si. Tirando a referência à norma, o pedido de
+    # panorama e as palavras vazias, não sobra assunto ("o que é o split payment na LC 214" tem
+    # assunto: não é visão geral).
+    resto = _RX_ATO.sub(" ", _RX_NORMA.sub(" ", pergunta))
+    resto_norm = _RX_VISAO_GERAL.sub(" ", f" {_norm(resto)} ")
+    assunto = [w for w in resto_norm.split() if len(w) > 2 and w not in _PALAVRAS_VAZIAS]
+    c.visao_geral = bool(c.normas) and not c.chaves and not assunto
     return c

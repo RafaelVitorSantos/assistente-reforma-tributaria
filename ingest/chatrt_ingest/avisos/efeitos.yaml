@@ -1,0 +1,45 @@
+# Efeito dos avisos do Portal DF-e (SVRS) sobre a produção das NTs de NF-e/NFC-e (ADR 0019).
+#
+# O texto do aviso é ingerido como trecho citável. O EFEITO sobre a vigência das regras é curado
+# aqui, porque o texto dos avisos não tem formato fixo. Camada de precedência técnica mais alta:
+#   ato ou aviso que adia/suspende > observação da regra > cronograma > histórico/derivada.
+# Um adiamento só move para frente: linha com data igual ou posterior a `para` não muda.
+#
+# Avisos novos sem efeito curado aparecem como "pendente de curadoria" no relatório da ingestão
+# (e no coletor da Fase 4).
+versao: 1
+avisos:
+  "3022":
+    data: 2026-11-12
+    conferido: "2026-11-30, na página https://dfe-portal.svrs.rs.gov.br/Nfe/Avisos"
+    efeitos:
+      - {nt: NT 2026.005, versao: "1.00", efeito: adia, de: 2026-11-16, para: 2026-12-14}
+      - {nt: NT 2026.006, versao: "1.01", efeito: adia, de: 2026-11-16, para: 2026-12-14}
+      - {nt: NT 2026.008, versao: "1.00", efeito: adia, de: 2026-11-16, para: 2026-12-14}
+      - {nt: NT 2026.008, versao: "1.01", efeito: adia, de: 2026-11-16, para: 2026-12-14}
+    # Obs.4 do aviso: não adiadas (só correções) — registradas para a revisão, sem efeito na base
+    nao_adiadas: [NT 2025.002 v1.50, NT 2025.002 v1.52, NT 2025.002 v1.53, NT 2026.007 v1.00,
+      NT 2026.007 v1.10]
+    # NT 2026.004 (CT-e, BP-e, NF3e, NFAg, NFCom, NFGas) também foi adiada, mas está fora do escopo
+    # da base (NF-e/NFC-e).
+  # Coordenação Técnica do ENCAT, 27/10/2026: produção postergada para 16/11 (item 1) e reafirmação
+  # das NTs adiadas no aviso 3008. Corrige as linhas das versões que ainda tinham data anterior
+  # (ex.: NT 2026.006 v1.00 com 03/11, conferido em 30/11/2026).
+  "3014":
+    data: 2026-10-27
+    conferido: "2026-11-30, na página https://dfe-portal.svrs.rs.gov.br/Nfe/Avisos"
+    efeitos:
+      - {nt: NT 2025.002, versao: "1.50", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.007, versao: "1.00", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.006, versao: "1.00", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.008, versao: "1.00", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2025.002, versao: "1.52", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.007, versao: "1.10", efeito: adia, para: 2026-11-16}
+  # Coordenação Técnica do ENCAT, 05/10/2026: homologação 26/10 e produção 16/11.
+  "3008":
+    data: 2026-10-05
+    conferido: "2026-11-30, na página https://dfe-portal.svrs.rs.gov.br/Nfe/Avisos"
+    efeitos:
+      - {nt: NT 2025.002, versao: "1.52", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.007, versao: "1.10", efeito: adia, para: 2026-11-16}
+      - {nt: NT 2026.008, versao: "1.00", efeito: adia, para: 2026-11-16}

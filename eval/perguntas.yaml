@@ -452,3 +452,29 @@ perguntas:
     fontes_esperadas: []
     deve_abster: true
     validado: false
+
+  - id: rt-031
+    pergunta: "As regras da NT 2026.008 estão em produção em 20/11/2026?"
+    data_referencia: 2026-11-20
+    resposta_esperada: >-
+      Não. O aviso do Portal DF-e (SVRS) de 12/11/2026 adiou a produção da NT 2026.008 v1.00 e
+      v1.01 de 16/11/2026 para 14/12/2026; as regras ficam definidas a partir de 14/12/2026 (CRT e
+      modelo conforme a situação de cada regra). Citar o aviso ao lado da regra.
+    fontes_esperadas:
+      - "Aviso Portal DF-e 3022 aviso"
+    deve_abster: false
+    validado: false
+
+  - id: rt-032
+    pergunta: "Quais os principais temas da LC 227/2026?"
+    data_referencia: 2026-11-30
+    resposta_esperada: >-
+      Lei Complementar nº 227, de 13 de janeiro de 2026: institui o Comitê Gestor do IBS (CGIBS);
+      processo administrativo tributário e contencioso administrativo do IBS; distribuição do
+      produto da arrecadação do IBS aos entes; normas gerais do ITCMD; alterações na LC 214/2025 e
+      em outras leis. Apoiar na ementa e na estrutura (títulos e capítulos com os artigos).
+    fontes_esperadas:
+      - "LC 227/2026 ementa"
+      - "LC 227/2026 estrutura"
+    deve_abster: false
+    validado: false

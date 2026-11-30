@@ -27,7 +27,7 @@ from app.busca.consulta import ConsultaAnalisada, analisar
 from app.embeddings.base import EmbeddingProvider
 
 K_RRF = 60
-TIPOS_DOCUMENTO = ("lei", "lc", "ec", "nt", "ato", "tabela")
+TIPOS_DOCUMENTO = ("lei", "lc", "ec", "nt", "ato", "tabela", "aviso")
 
 # Filtro aplicado nos três canais (repetido literalmente em cada consulta): trecho vigente na data,
 # busca_padrao, versão ativa (NT: a janela do texto escolhe a versão) e tipos de documento pedidos.
@@ -69,15 +69,28 @@ _SQL_EXATO = """
     LIMIT :n
 """
 
+# Busca vetorial EXATA sobre o conjunto já filtrado (vigência, tipo, versão ativa). O HNSW com
+# filtro perdia vizinhos (recall@10 de 0,4 numa pergunta do eval com as versões antigas no índice);
+# exata: recall 1,0 com p50 de ~86 ms em ~13 mil vetores (ADR 0014, 30/11/2026).
 _SQL_VETOR = """
+    WITH filtrados AS MATERIALIZED (
+        SELECT t.id, t.embedding FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+        WHERE t.embedding IS NOT NULL AND t.embedding_modelo = :modelo
+          AND t.busca_padrao
+          AND t.vigencia @> CAST(:data AS date)
+          AND (d.tipo = 'nt' OR d.status = 'ativo')
+          AND d.tipo = ANY(CAST(:tipos AS text[]))
+    )
+    SELECT id FROM filtrados ORDER BY embedding <=> CAST(:vetor AS vector) LIMIT :n
+"""
+
+_SQL_VISAO_GERAL = """
     SELECT t.id FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
-    WHERE t.embedding IS NOT NULL AND t.embedding_modelo = :modelo
-      AND t.busca_padrao
-      AND t.vigencia @> CAST(:data AS date)
-      AND (d.tipo = 'nt' OR d.status = 'ativo')
-      AND d.tipo = ANY(CAST(:tipos AS text[]))
-    ORDER BY t.embedding <=> CAST(:vetor AS vector)
-    LIMIT :n
+    WHERE t.busca_padrao AND t.vigencia @> CAST(:data AS date)
+      AND (d.tipo = 'nt' OR d.status = 'ativo') AND d.tipo = ANY(CAST(:tipos AS text[]))
+      AND t.tipo_trecho IN ('ementa', 'estrutura')
+      AND d.identificador LIKE ANY(CAST(:normas AS text[]))
+    ORDER BY d.identificador, t.ordem
 """
 
 _SQL_DETALHES = """
@@ -90,8 +103,11 @@ _SQL_DETALHES = """
 
 _SQL_REGRAS = """
     SELECT r.trecho_id, r.codigo, r.metadados, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio,
-           rv.vigencia_fim, rv.precisao, rv.fonte, rv.nota
+           rv.vigencia_fim, rv.precisao, rv.fonte, rv.nota, ae.trecho_id AS aviso_trecho_id,
+           a.data_publicacao AS aviso_data, a.titulo AS aviso_titulo
     FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
+    LEFT JOIN aviso_efeito ae ON ae.id = rv.aviso_efeito_id
+    LEFT JOIN documento_fonte a ON a.id = ae.documento_id
     WHERE r.trecho_id = ANY(CAST(:ids AS bigint[]))
     ORDER BY r.trecho_id, rv.modelo, rv.crt
 """
@@ -203,8 +219,6 @@ async def buscar(
                 {**base, "chaves": consulta.chaves, "termos": " OR ".join(consulta.termos_exatos)},
             )
         ]
-    await sessao.execute(text("SET LOCAL hnsw.ef_search = 200"))
-    await sessao.execute(text("SET LOCAL hnsw.iterative_scan = relaxed_order"))
     vetor_ids = [
         r[0]
         for r in await sessao.execute(
@@ -228,6 +242,21 @@ async def buscar(
             x.score = nota
         trechos.sort(key=lambda x: -x.score)
         tempos["reranker"] = (time.perf_counter() - t) * 1000
+    if consulta.visao_geral:
+        # pergunta de panorama ("me explique a LC 227"): ementa e estrutura da norma primeiro
+        visao = [
+            r[0]
+            for r in await sessao.execute(
+                text(_SQL_VISAO_GERAL), {**base, "normas": consulta.normas}
+            )
+        ]
+        if visao:
+            extra = await _detalhes(sessao, [i for i in visao if i not in {x.id for x in trechos}])
+            ja = {x.id: x for x in trechos}
+            topo = [ja.get(i) or _montar(extra[i], 1.0, {}) for i in visao if i in ja or i in extra]
+            for x in topo:
+                x.canais = {**x.canais, "visao_geral": 1}
+            trechos = topo + [x for x in trechos if x.id not in set(visao)]
     trechos = trechos[:k]
     await _anexar_regras(sessao, trechos)
     tempos["total"] = (time.perf_counter() - t0) * 1000
@@ -276,8 +305,16 @@ async def _anexar_regras(sessao: AsyncSession, trechos: list[TrechoRecuperado]) 
                 "precedencia": (r.metadados or {}).get("precedencia"),
                 "removida_por": (r.metadados or {}).get("removida_por"),
                 "modelos_fonte": (r.metadados or {}).get("modelos_fonte"),
+                "avisos": {},
             },
         )
+        if r.aviso_trecho_id is not None:
+            # aviso do Portal DF-e que fixou a data (camada mais alta, ADR 0019): citável
+            info["avisos"][r.aviso_trecho_id] = {
+                "trecho_id": r.aviso_trecho_id,
+                "data": r.aviso_data,
+                "titulo": r.aviso_titulo,
+            }
         info["situacoes"].append(
             {
                 "crt": r.crt,
@@ -288,7 +325,10 @@ async def _anexar_regras(sessao: AsyncSession, trechos: list[TrechoRecuperado]) 
                 "precisao": r.precisao,
                 "fonte": r.fonte,
                 "nota": r.nota,
+                "aviso_trecho_id": r.aviso_trecho_id,
             }
         )
+    for info in por_trecho.values():
+        info["avisos"] = list(info["avisos"].values())
     for x in trechos:
         x.regra = por_trecho.get(x.id)

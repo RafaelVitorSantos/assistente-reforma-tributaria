@@ -153,7 +153,9 @@ def test_ferramentas_na_base(base: Engine) -> None:
     assert not any([e1, e2, e3, e4, e5])
     assert busca["trechos"][0]["dispositivo"] == "art346"
     assert [t["dispositivo"] for t in disp["trechos"]] == ["art26", "art26.inc1"]
-    assert hist["versoes"][0]["versao"] == "v1" and hist["dispositivo"]["redacoes"]
+    # lei: as "versões" são coletas internas e não vão para o modelo; a história são as redações
+    assert "versoes" not in hist and hist["dispositivo"]["redacoes"]
+    assert "versao" not in hist["dispositivo"]["redacoes"][0]
     linha = obrig["linhas"][0]
     assert linha["situacao"] == "incerta" and linha["mais_cedo"] == "2027-01-01"
     assert tab["linhas"][0]["codigo"] == "000001"

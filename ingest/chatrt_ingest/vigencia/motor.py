@@ -31,7 +31,7 @@ from chatrt_ingest.vigencia.regras import Regra, RegrasNorma
 from chatrt_ingest.vigencia.seletores import interpretar_lista
 
 # Entra no hash da versão do documento: mudar a lógica do motor gera versão nova na reingestão.
-VERSAO_MOTOR = "2026-11-28.3"
+VERSAO_MOTOR = "2026-11-30"  # + ementa e estrutura como trechos (ADR 0020)
 NOTA_SUCESSAO = "sucessão literal das normas; revisar com especialista"
 
 

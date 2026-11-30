@@ -75,6 +75,26 @@
    O rt-009 (cClassTrib de monofásicos, 9º) é empurrado pelas linhas da tabela 620xxx. Ele fica
    dentro do top-10 e é atendido por `consultar_tabela`.
 
+8. **Canal vetorial exato** (30/11/2026). A reingestão das leis deixou no índice HNSW 17.029
+   vetores de versões substituídas, que a busca nunca usa e que eram cópias dos vetores ativos.
+   Numa pergunta do eval, o HNSW devolvia só 4 dos 10 vizinhos certos, e o acerto@1 caiu de 0,70
+   para 0,55. Decisões:
+   - versões substituídas de lei ficam sem vetor: o pipeline limpa ao substituir, e o cache de
+     embeddings guarda os vetores (ADR 0016);
+   - o canal vetorial faz busca **exata** sobre o conjunto já filtrado (vigência, tipo, versão
+     ativa), numa CTE materializada.
+
+   | estratégia (29 perguntas, ~13 mil vetores) | recall@10 médio | pior pergunta | p50 |
+   |---|---:|---:|---:|
+   | HNSW, `ef_search` 200 | 0,994 | 0,8 | 95 ms |
+   | HNSW, `ef_search` 1000 | 1,000 | 1,0 | 82 ms |
+   | **exata sobre o filtrado** | **1,000** | **1,0** | **86 ms** |
+
+   Reavaliar o HNSW se a base crescer muito (Fase 5). Eval depois da mudança: acerto@1 0,66,
+   acerto@3 0,79, acerto@10 0,97, MRR 0,75, em 29 perguntas. Das 27 perguntas anteriores, só a
+   rt-018 mudou (do 1º para o 2º lugar, pelos vizinhos exatos). As novas: rt-032 em 1º e rt-031 em
+   4º.
+
 ## Consequências
 
 - Eval de recuperação reproduzível: `python -m chatrt_ingest avaliar-busca [--reranker]` →

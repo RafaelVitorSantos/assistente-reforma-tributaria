@@ -27,6 +27,69 @@ from app.embeddings.base import EmbeddingProvider
 from app.llm.base import Ferramenta
 
 MAX_TEXTO = 2500  # caracteres por trecho devolvido ao modelo
+MAX_TEXTO_VISAO = 9000  # ementa e estrutura (a da LC 214 tem ~8.500 caracteres)
+# Versão com sentido para o usuário (NT v1.53, IT 1.71). Nas leis e atos a "versão" é o
+# identificador interno da coleta (ex.: planalto-2026-11-28.3): não vai para o modelo.
+_VERSAO_PUBLICA = ("nt", "tabela")
+_TIPOS_COM_DATA_DA_NORMA = ("lei", "lc", "ec", "ato", "aviso")
+
+
+def _versao(tipo: str, versao: str) -> dict[str, str]:
+    return {"versao": versao} if tipo in _VERSAO_PUBLICA else {}
+
+
+def _limite(tipo_trecho: str) -> int:
+    return MAX_TEXTO_VISAO if tipo_trecho in ("ementa", "estrutura") else MAX_TEXTO
+
+
+_SQL_NORMAS = """
+    SELECT DISTINCT ON (identificador) identificador, tipo, data_norma, data_publicacao,
+           vigencia_inicio
+    FROM documento_fonte
+    WHERE identificador = ANY(CAST(:ids AS text[])) AND NOT somente_metadados
+    ORDER BY identificador, (status = 'ativo') DESC, id DESC
+"""
+
+
+_SQL_AVISOS = """
+    SELECT t.id, t.texto, d.data_publicacao, d.titulo, d.url_oficial
+    FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+    WHERE t.id = ANY(CAST(:ids AS bigint[]))
+    ORDER BY d.data_publicacao
+"""
+
+
+async def _avisos(s: AsyncSession, ids: set[int]) -> list[dict[str, Any]]:
+    """Avisos do Portal DF-e que fixaram a data das regras devolvidas: citáveis (ADR 0019)."""
+    if not ids:
+        return []
+    return [
+        {
+            "id": r.id,
+            "data": r.data_publicacao,
+            "titulo": r.titulo,
+            "texto": r.texto[:1500],
+            "url_oficial": r.url_oficial,
+        }
+        for r in await s.execute(text(_SQL_AVISOS), {"ids": sorted(ids)})
+    ]
+
+
+async def _normas(s: AsyncSession, identificadores: set[str]) -> dict[str, dict[str, Any]]:
+    """Datas de cada norma citada: identifique a norma pela data DA NORMA (ADR 0020)."""
+    if not identificadores:
+        return {}
+    return {
+        r.identificador: {
+            "data_da_norma": r.data_norma,
+            "publicacao": r.data_publicacao,
+            "vigencia_desde": r.vigencia_inicio,
+        }
+        for r in await s.execute(text(_SQL_NORMAS), {"ids": sorted(identificadores)})
+        if r.tipo in _TIPOS_COM_DATA_DA_NORMA
+    }
+
+
 DATA = {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
 
 
@@ -62,6 +125,7 @@ def _situacoes(regra: dict[str, Any] | None) -> list[dict[str, Any]] | None:
             **({"ate": s["fim"]} if s["fim"] else {}),
             **({"precisao": s["precisao"]} if s["precisao"] and s["precisao"] != "dia" else {}),
             **({"nota": s["nota"][:300]} if s["nota"] else {}),
+            **({"aviso": s["aviso_trecho_id"]} if s.get("aviso_trecho_id") else {}),
         }
         for s in regra["situacoes"]
     ]
@@ -71,10 +135,10 @@ def _trecho(t: TrechoRecuperado) -> dict[str, Any]:
     d: dict[str, Any] = {
         "id": t.id,
         "norma": t.norma,
-        "versao": t.versao,
+        **_versao(t.tipo_documento, t.versao),
         "dispositivo": t.caminho,
         "vigencia": {"inicio": t.vigencia_inicio, "fim": t.vigencia_fim},
-        "texto": t.texto[:MAX_TEXTO],
+        "texto": t.texto[: _limite(t.tipo_trecho)],
         "url_oficial": t.url_oficial,
     }
     if t.contexto:
@@ -86,6 +150,11 @@ def _trecho(t: TrechoRecuperado) -> dict[str, Any]:
             **({"alertas": t.regra["alertas"]} if t.regra.get("alertas") else {}),
             **({"precedencia": t.regra["precedencia"]} if t.regra.get("precedencia") else {}),
             **({"removida_por": t.regra["removida_por"]} if t.regra.get("removida_por") else {}),
+            **(
+                {"avisos": [a["trecho_id"] for a in t.regra["avisos"]]}
+                if t.regra.get("avisos")
+                else {}
+            ),
         }
     return d
 
@@ -102,7 +171,7 @@ MAX_TEXTO_SUPERIOR = 1500
 
 _SQL_SUPERIORES = """
     SELECT p.filho, a.id, a.caminho_hierarquico, a.texto, a.vigencia_inicio, a.vigencia_fim,
-           d.identificador, d.versao, d.url_oficial
+           d.identificador, d.versao, d.url_oficial, d.tipo
     FROM unnest(CAST(:filhos AS bigint[]), CAST(:chaves AS text[])) AS p(filho, chave)
     JOIN trecho c ON c.id = p.filho
     JOIN trecho a ON a.documento_id = c.documento_id AND a.chave_dispositivo = p.chave
@@ -159,7 +228,7 @@ async def _superiores(
         superiores[r.id] = {
             "id": r.id,
             "norma": r.identificador,
-            "versao": r.versao,
+            **_versao(r.tipo, r.versao),
             "dispositivo": r.caminho_hierarquico,
             "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
             "texto": r.texto[:MAX_TEXTO_SUPERIOR],
@@ -206,8 +275,13 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
         por_filho, superiores = await _superiores(
             s, [(t.id, t.chave, t.tipo_trecho) for t in r.trechos], data_ref
         )
+        normas = await _normas(s, {t.norma for t in r.trechos})
+        avisos = await _avisos(
+            s, {a["trecho_id"] for t in r.trechos for a in (t.regra or {}).get("avisos", [])}
+        )
     ctx.recuperados.update(t.id for t in r.trechos)
     ctx.recuperados.update(superiores)
+    ctx.recuperados.update(a["id"] for a in avisos)  # aviso: citável ao lado da regra
     trechos = [_trecho(t) for t in r.trechos]
     extras = _com_superiores(trechos, por_filho, superiores)
     return _json(
@@ -215,6 +289,8 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
             "data_referencia": data_ref,
             "trechos": trechos,
             **({"dispositivos_superiores": extras} if extras else {}),
+            **({"avisos_portal_dfe": avisos} if avisos else {}),
+            **({"normas": normas} if normas else {}),
             "aviso": None
             if r.trechos
             else "nenhum trecho vigente nessa data responde à consulta; considere abster-se",
@@ -227,7 +303,7 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
 
 _SQL_DISPOSITIVO = """
     SELECT t.id, t.chave_dispositivo, t.caminho_hierarquico, t.texto, t.contexto, t.vigencia_inicio,
-           t.vigencia_fim, t.tipo_trecho, d.identificador, d.versao, d.url_oficial
+           t.vigencia_fim, t.tipo_trecho, d.identificador, d.versao, d.url_oficial, d.tipo
     FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
     WHERE d.identificador = :i
       AND (d.tipo = 'nt' OR d.status = 'ativo')
@@ -268,8 +344,11 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
         por_filho, superiores = await _superiores(
             s, [(r.id, r.chave_dispositivo, r.tipo_trecho) for r in linhas], data_ref
         )
+        normas = await _normas(s, {entrada["identificador"]})
+        avisos = await _avisos(s, {i for info in regras.values() for i in info.get("avisos", [])})
     ctx.recuperados.update(r.id for r in linhas)
     ctx.recuperados.update(superiores)
+    ctx.recuperados.update(a["id"] for a in avisos)
     if not linhas:
         return _json(
             {
@@ -284,10 +363,10 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
         {
             "id": r.id,
             "norma": r.identificador,
-            "versao": r.versao,
+            **_versao(r.tipo, r.versao),
             "dispositivo": r.caminho_hierarquico,
             "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
-            "texto": r.texto[:MAX_TEXTO],
+            "texto": r.texto[: _limite(r.tipo_trecho)],
             "url_oficial": r.url_oficial,
             **({"regra": regras[r.id]} if r.id in regras else {}),
         }
@@ -300,6 +379,8 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
             "chave": chave,
             "trechos": trechos,
             **({"dispositivos_superiores": extras} if extras else {}),
+            **({"avisos_portal_dfe": avisos} if avisos else {}),
+            **({"normas": normas} if normas else {}),
         }
     )
 
@@ -310,8 +391,12 @@ async def _regras(s: AsyncSession, ids: list[int]) -> dict[int, dict[str, Any]]:
     out: dict[int, dict[str, Any]] = {}
     for r in await s.execute(
         text("""SELECT r.trecho_id, r.codigo, r.metadados, rv.crt, rv.modelo, rv.situacao,
-            rv.vigencia_inicio, rv.vigencia_fim, rv.precisao, rv.nota
+            rv.vigencia_inicio, rv.vigencia_fim, rv.precisao, rv.nota,
+            ae.trecho_id AS aviso_trecho_id, a.data_publicacao AS aviso_data,
+            a.titulo AS aviso_titulo
         FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
+        LEFT JOIN aviso_efeito ae ON ae.id = rv.aviso_efeito_id
+        LEFT JOIN documento_fonte a ON a.id = ae.documento_id
         WHERE r.trecho_id = ANY(CAST(:ids AS bigint[])) ORDER BY rv.modelo, rv.crt"""),
         {"ids": ids},
     ):
@@ -321,8 +406,15 @@ async def _regras(s: AsyncSession, ids: list[int]) -> dict[int, dict[str, Any]]:
                 "codigo": r.codigo,
                 "situacoes": [],
                 "alertas": (r.metadados or {}).get("alertas", []),
+                "avisos": {},
             },
         )
+        if r.aviso_trecho_id is not None:
+            info["avisos"][r.aviso_trecho_id] = {
+                "trecho_id": r.aviso_trecho_id,
+                "data": r.aviso_data,
+                "titulo": r.aviso_titulo,
+            }
         info["situacoes"].append(
             {
                 "crt": r.crt,
@@ -332,6 +424,7 @@ async def _regras(s: AsyncSession, ids: list[int]) -> dict[int, dict[str, Any]]:
                 "fim": r.vigencia_fim,
                 "precisao": r.precisao,
                 "nota": r.nota,
+                "aviso_trecho_id": r.aviso_trecho_id,
             }
         )
     return {
@@ -339,6 +432,7 @@ async def _regras(s: AsyncSession, ids: list[int]) -> dict[int, dict[str, Any]]:
             "codigo": v["codigo"],
             "situacao_por_modelo_e_crt": _situacoes(v),
             **({"alertas": v["alertas"]} if v["alertas"] else {}),
+            **({"avisos": list(v["avisos"])} if v["avisos"] else {}),
         }
         for k, v in out.items()
     }
@@ -352,7 +446,8 @@ async def _historico_versoes(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
     async with ctx.sessionmaker() as s:
         docs = (
             await s.execute(
-                text("""SELECT id, versao, data_publicacao, vigencia_inicio, status, url_oficial
+                text("""SELECT id, tipo, versao, data_publicacao, vigencia_inicio, status,
+                    url_oficial
                 FROM documento_fonte WHERE identificador = :i AND NOT somente_metadados
                 ORDER BY data_publicacao NULLS FIRST, id"""),
                 {"i": entrada["identificador"]},
@@ -377,7 +472,7 @@ async def _historico_versoes(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
                 dispositivo.append(
                     {
                         "id": r.id,
-                        "versao": r.versao,
+                        **_versao(docs[0].tipo if docs else "", r.versao),
                         "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
                         **({"alterado_por": r.alterado_por} if r.alterado_por else {}),
                         "texto": r.texto[:800],
@@ -385,6 +480,15 @@ async def _historico_versoes(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
                 )
     if not docs:
         return _json({"erro": f"identificador não está na base: {entrada['identificador']}"})
+    if docs[0].tipo not in _VERSAO_PUBLICA:
+        return _json(
+            {
+                "identificador": entrada["identificador"],
+                "nota": "texto compilado: as versões internas são coletas do texto oficial; a "
+                "história do dispositivo está nas redações, com a vigência de cada uma",
+                **({"dispositivo": {"chave": chave, "redacoes": dispositivo}} if chave else {}),
+            }
+        )
     return _json(
         {
             "identificador": entrada["identificador"],

@@ -29,6 +29,7 @@ from chatrt_ingest.fontes.planalto import baixar
 from chatrt_ingest.parsers import NormaParseada, parse_planalto
 from chatrt_ingest.vigencia.motor import VERSAO_MOTOR, Efeito, efeito_por_regras, planejar
 from chatrt_ingest.vigencia.regras import RegrasNorma, carregar
+from chatrt_ingest.visao_geral import trechos_de_visao_geral
 
 log = logging.getLogger(__name__)
 
@@ -298,13 +299,19 @@ def ingerir_lei(
             avisos += plano.avisos
             if not plano.trechos:
                 raise ErroIngestao("nenhum trecho gerado")
+            # ementa e estrutura como trechos citáveis (visão geral; ADR 0020)
+            inicio_doc = min(t.vigencia_inicio for t in plano.trechos)
+            plano.trechos = (
+                trechos_de_visao_geral(norma, fonte.identificador, inicio_doc) + plano.trechos
+            )
 
             doc_id = int(
                 conn.execute(
                     text("""
                     INSERT INTO documento_fonte (tipo, identificador, versao, titulo, orgao,
-                        url_oficial, data_publicacao, vigencia_inicio, hash_conteudo, metadados)
-                    VALUES (:t, :i, :v, :tit, :o, :u, :p, :vi, :h, CAST(:m AS jsonb))
+                        url_oficial, data_norma, data_publicacao, vigencia_inicio, hash_conteudo,
+                        metadados)
+                    VALUES (:t, :i, :v, :tit, :o, :u, :dn, :p, :vi, :h, CAST(:m AS jsonb))
                     RETURNING id
                     """),
                     {
@@ -314,8 +321,9 @@ def ingerir_lei(
                         "tit": norma.ementa,
                         "o": ORGAO_PLANALTO,
                         "u": fonte.url,
+                        "dn": norma.data,
                         "p": norma.data_publicacao,
-                        "vi": min(t.vigencia_inicio for t in plano.trechos),
+                        "vi": inicio_doc,
                         "h": hash_,
                         "m": json.dumps(
                             {
@@ -338,6 +346,15 @@ def ingerir_lei(
                 text("""UPDATE documento_fonte SET status = 'substituido'
                         WHERE identificador = :i AND id <> :d AND status = 'ativo'"""),
                 {"i": fonte.identificador, "d": doc_id},
+            )
+            # versão substituída de lei fica fora da busca: sem vetor no índice (o cache de
+            # embeddings guarda os vetores; ADR 0016). Vetores duplicados derrubavam o recall.
+            conn.execute(
+                text("""UPDATE trecho SET embedding = NULL, embedding_modelo = NULL
+                        WHERE embedding IS NOT NULL AND documento_id IN (
+                            SELECT id FROM documento_fonte
+                            WHERE identificador = :i AND status = 'substituido')"""),
+                {"i": fonte.identificador},
             )
             conn.execute(
                 text("""UPDATE trecho SET alterado_por_id = :d WHERE alterado_por_id IN (

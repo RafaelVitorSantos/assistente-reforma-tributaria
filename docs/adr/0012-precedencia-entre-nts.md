@@ -120,3 +120,9 @@ usa a linha geral de regras de validação da **própria versão de criação**,
 2026.007 ficam `incerta`. Princípio aceito: uma data derivada não vale para regras criadas depois da
 versão de onde ela vem.
 
+## 6. Avisos do Portal DF-e: camada mais alta (30/11/2026)
+
+Ordem das camadas para a data de produção de uma regra: **ato ou aviso que adia/suspende >
+observação da regra > cronograma > histórico/derivada**. Os avisos são aplicados depois do cálculo
+de vigência de cada NT e antes da precedência entre NTs, que então encerra as regras na data já
+adiada. Detalhes, critérios e efeito na base: ADR 0019.

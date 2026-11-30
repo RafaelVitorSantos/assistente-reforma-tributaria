@@ -24,7 +24,8 @@ router = APIRouter()
 
 _SQL_FONTES = """
     SELECT d.id, d.tipo, d.identificador, d.versao, d.titulo, d.orgao, d.url_oficial,
-           d.data_publicacao, d.vigencia_inicio, d.vigencia_fim, d.status, d.somente_metadados,
+           d.data_norma, d.data_publicacao, d.vigencia_inicio, d.vigencia_fim, d.status,
+           d.somente_metadados,
            count(t.id) FILTER (WHERE t.busca_padrao) AS trechos,
            count(t.id) FILTER (WHERE t.busca_padrao AND t.vigencia @> CAST(:data AS date))
                AS vigentes
@@ -75,6 +76,7 @@ async def fontes(request: Request, data: date | None = None) -> dict[str, Any]:
             {
                 "documento_id": r.id,
                 "versao": r.versao,
+                "data_norma": r.data_norma,
                 "data_publicacao": r.data_publicacao,
                 "vigencia_inicio": r.vigencia_inicio,
                 "vigencia_fim": r.vigencia_fim,
@@ -153,7 +155,8 @@ _SQL_TRECHO = """
     SELECT t.id, t.documento_id, t.chave_dispositivo, t.caminho_hierarquico, t.tipo_trecho, t.texto,
            t.contexto, t.vigencia_inicio, t.vigencia_fim, t.metadados->>'redacao' AS redacao,
            d.tipo, d.identificador, d.versao, d.titulo, d.orgao, d.url_oficial, d.data_publicacao,
-           d.status, a.identificador AS alterado_por
+           d.data_norma, d.vigencia_inicio AS doc_vigencia_inicio, d.status,
+           a.identificador AS alterado_por
     FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
     LEFT JOIN documento_fonte a ON a.id = t.alterado_por_id
     WHERE t.id = :id
@@ -171,8 +174,11 @@ _SQL_HISTORICO = """
 
 _SQL_REGRA = """
     SELECT r.codigo, r.metadados, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio,
-           rv.vigencia_fim, rv.precisao, rv.nota
+           rv.vigencia_fim, rv.precisao, rv.nota, ae.trecho_id AS aviso_trecho_id,
+           a.data_publicacao AS aviso_data, a.url_oficial AS aviso_url
     FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
+    LEFT JOIN aviso_efeito ae ON ae.id = rv.aviso_efeito_id
+    LEFT JOIN documento_fonte a ON a.id = ae.documento_id
     WHERE r.trecho_id = :id
     ORDER BY rv.modelo, rv.crt
 """
@@ -203,7 +209,9 @@ async def trecho(request: Request, trecho_id: int, data: date | None = None) -> 
             "versao": t.versao,
             "titulo": t.titulo,
             "orgao": t.orgao,
+            "data_norma": t.data_norma,
             "data_publicacao": t.data_publicacao,
+            "vigencia_inicio": t.doc_vigencia_inicio,
             "status": t.status,
             "url_oficial": t.url_oficial,
         },
@@ -242,6 +250,11 @@ async def trecho(request: Request, trecho_id: int, data: date | None = None) -> 
                     "fim": r.vigencia_fim,
                     "precisao": r.precisao,
                     "nota": r.nota,
+                    "aviso": (
+                        {"trecho_id": r.aviso_trecho_id, "data": r.aviso_data, "url": r.aviso_url}
+                        if r.aviso_trecho_id
+                        else None
+                    ),
                 }
                 for r in regra
             ],

@@ -23,8 +23,8 @@ def romano(s: str) -> int:
 def chave_da_fonte(dispositivo: str) -> str | None:
     """'art. 1º § 1º II' -> 'art1.par1.inc2'; 'regra UB12-10' -> 'regra:UB12-10'."""
     d = re.sub(r"\(mod[^)]*\)", "", dispositivo).strip()
-    if d.lower() == "cronograma":
-        return "cronograma"
+    if d.lower() in ("cronograma", "ementa", "estrutura", "aviso"):
+        return d.lower()
     if m := re.match(r"(?:cClassTrib|cclasstrib)\s*:?\s*(\d{6})$", d, re.I):
         return f"cclasstrib:{m.group(1)}"
     if m := re.match(r"CST\s*:?\s*(\d{3})$", d, re.I):
