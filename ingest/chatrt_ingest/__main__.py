@@ -5,6 +5,7 @@
     python -m chatrt_ingest embutir [--lote 256] [--semear-cache]
     python -m chatrt_ingest corpus            # ingere o corpus inicial na ordem certa e embute
     python -m chatrt_ingest ingerir-nt [--nt 2025.002 ...]  # todas as versões, do Portal NF-e
+    python -m chatrt_ingest ingerir-avisos [--arquivo pagina.html]  # avisos do Portal DF-e
 
 Lê DATABASE_URL / EMBEDDING_* / VOYAGE_API_KEY do .env (app.config).
 """
@@ -24,6 +25,8 @@ from app.logging_config import configurar_logging
 from sqlalchemy import Engine, create_engine, text
 
 from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
+from chatrt_ingest.avisos.parser import URL_AVISOS_NFE, parse_avisos
+from chatrt_ingest.avisos.pipeline import aplicar_avisos, ingerir_avisos
 from chatrt_ingest.cobertura import relatorio as relatorio_cobertura
 from chatrt_ingest.embutir import embutir_pendentes, semear_cache
 from chatrt_ingest.eval_conferir import conferir as conferir_eval
@@ -163,9 +166,33 @@ def cmd_ingerir_nt(args: argparse.Namespace) -> None:
         )
         for versao, d in r.diferencas.items():
             print(f"   v{versao}: {d}")
+    _aplicar_avisos()  # camada mais alta: antes da precedência entre NTs (ADR 0019)
     cmd_precedencia_nt(args)
     print(f"linhas do MEI ligadas à NT 2026.005 seção 2.3: {vincular_secao_mei(_engine())}")
     print(f"linhas com alerta de adiamento (03/08/2026): {marcar_alerta_adiamento(_engine())}")
+
+
+def _aplicar_avisos() -> None:
+    r = aplicar_avisos(_engine())
+    print(
+        f"avisos do Portal DF-e: {r.linhas_regra} linhas de regra_vigencia com data adiada "
+        f"{r.por_nt}, {r.linhas_precedencia} encerramentos por precedência movidos, "
+        f"{r.documentos_nt} versões de NT com início de vigência adiado"
+    )
+
+
+def cmd_ingerir_avisos(args: argparse.Namespace) -> None:
+    conteudo = Path(args.arquivo).read_bytes() if args.arquivo else baixar(URL_AVISOS_NFE)
+    bruto = salvar_bruto("portal_dfe_avisos", conteudo, "html")
+    avisos = parse_avisos(conteudo)
+    r = ingerir_avisos(_engine(), avisos)
+    print(
+        f"avisos do Portal DF-e ({bruto}): {len(avisos)} na página, {len(r.novos)} novos, "
+        f"{r.existentes} já na base"
+    )
+    for p in r.pendentes_curadoria:
+        print(f"   curadoria pendente (efeito na vigência?): {p}")
+    _aplicar_avisos()
 
 
 def cmd_precedencia_nt(_args: argparse.Namespace) -> None:
@@ -329,6 +356,8 @@ def main(argv: list[str] | None = None) -> None:
     tb = sub.add_parser("ingerir-tabelas", help="IT 2025.002: CST, cClassTrib, cCredPres")
     tb.add_argument("--forcar", action="store_true")
     sub.add_parser("precedencia-nt", help="mesmo código de regra em mais de uma NT (ADR 0012)")
+    avs = sub.add_parser("ingerir-avisos", help="avisos do Portal DF-e (SVRS) + efeito nas NTs")
+    avs.add_argument("--arquivo", help="página de avisos salva (em vez de baixar)")
     at = sub.add_parser(
         "ingerir-atos", help="Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade"
     )
@@ -360,6 +389,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_ingerir_tabelas(args)
     elif args.cmd == "precedencia-nt":
         cmd_precedencia_nt(args)
+    elif args.cmd == "ingerir-avisos":
+        cmd_ingerir_avisos(args)
     elif args.cmd == "ingerir-atos":
         cmd_ingerir_atos(args)
     else:

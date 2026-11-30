@@ -70,6 +70,7 @@ def test_tabelas_criadas(conn: Connection) -> None:
         "nt_campo",
         "tabela_codigo",
         "embedding_cache",
+        "aviso_efeito",
     } <= tabelas
 
 
