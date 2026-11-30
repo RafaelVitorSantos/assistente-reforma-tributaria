@@ -1,0 +1,413 @@
+"""Um turno do chat: histórico, ferramentas, LLM em streaming, validação de citações e persistência.
+
+O roteador HTTP (app/chat/rotas.py) só traduz os eventos daqui para SSE. Tudo o que vai ao banco
+para auditoria e eval fica aqui:
+
+- `mensagem` do usuário (antes de chamar o LLM) e do assistente (texto já sem citações inválidas,
+  modelo, uso, latência, contagem de citações inválidas, erro/recusa/interrupção);
+- `recuperacao`: todo trecho devolvido por ferramenta nesta interação, na ordem em que chegou;
+- `citacao`: todo marcador emitido, com `valida`.
+
+Nada do conteúdo da conversa vai para o log; só IDs e números.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections.abc import AsyncIterator, Callable
+from dataclasses import dataclass, field
+from datetime import date
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.chat.citacoes import CitacaoAvaliada, FiltroCitacoes
+from app.config import Settings
+from app.embeddings import EmbeddingProvider
+from app.ferramentas import ContextoFerramentas, criar_ferramentas
+from app.llm import (
+    FerramentaChamada,
+    FerramentaResultado,
+    Fim,
+    LLMProvider,
+    Mensagem,
+    Recusa,
+    TextoDelta,
+)
+
+log = logging.getLogger(__name__)
+MAX_TEXTO_CHIP = 1500
+
+
+class ConversaNaoEncontrada(LookupError):
+    pass
+
+
+# ---- eventos do turno (o roteador converte em SSE) ----
+
+
+@dataclass(frozen=True)
+class Inicio:
+    conversa_id: UUID
+    mensagem_usuario_id: int
+    data_referencia: date
+
+
+@dataclass(frozen=True)
+class Texto:
+    texto: str
+
+
+@dataclass(frozen=True)
+class Citacao:
+    trecho: dict[str, Any]  # metadados para o chip: norma, versão, caminho, vigência, link
+
+
+@dataclass(frozen=True)
+class CitacaoRemovida:
+    marcador: str
+
+
+@dataclass(frozen=True)
+class FerramentaEvento:
+    nome: str
+    estado: str  # "chamada" | "resultado"
+    erro: bool = False
+
+
+@dataclass(frozen=True)
+class RecusaEvento:
+    categoria: str | None
+
+
+@dataclass(frozen=True)
+class ErroEvento:
+    mensagem: str
+
+
+@dataclass(frozen=True)
+class Final:
+    mensagem_id: int | None
+    citacoes_validas: int
+    citacoes_invalidas: int
+    uso: dict[str, Any]
+
+
+EventoChat = (
+    Inicio
+    | Texto
+    | Citacao
+    | CitacaoRemovida
+    | FerramentaEvento
+    | RecusaEvento
+    | ErroEvento
+    | Final
+)
+
+
+def dir_prompts(settings: Settings) -> Path:
+    if settings.prompts_dir:
+        return Path(settings.prompts_dir)
+    local = Path(__file__).resolve().parents[3] / "prompts"
+    return local if local.is_dir() else Path("/app/prompts")
+
+
+def carregar_system(settings: Settings) -> str:
+    return (dir_prompts(settings) / "system_assistente.md").read_text(encoding="utf-8")
+
+
+def montar_system(modelo: str, data_referencia: date) -> str:
+    return modelo.replace(
+        "{{data_referencia}}", f"{data_referencia:%d/%m/%Y} ({data_referencia.isoformat()})"
+    )
+
+
+@dataclass
+class _Estado:
+    texto: list[str] = field(default_factory=list)
+    ordem_recuperados: list[int] = field(default_factory=list)
+    modelo: str | None = None
+    uso: dict[str, Any] = field(default_factory=dict)
+    ferramentas: int = 0
+
+
+class ServicoChat:
+    def __init__(
+        self,
+        sessionmaker: async_sessionmaker[AsyncSession],
+        embeddings: EmbeddingProvider,
+        settings: Settings,
+        llm: Callable[[], LLMProvider],
+        system: str,
+    ) -> None:
+        self._sm = sessionmaker
+        self._embeddings = embeddings
+        self._settings = settings
+        self._fabrica_llm = llm
+        self._llm: LLMProvider | None = None
+        self._system = system
+
+    def verificar_llm(self) -> LLMProvider:
+        """Cria o provedor no primeiro uso; sem credencial, ErroLLM (o roteador devolve 503)."""
+        if self._llm is None:
+            self._llm = self._fabrica_llm()
+        return self._llm
+
+    async def abrir(
+        self, pergunta: str, data_referencia: date, conversa_id: UUID | None
+    ) -> tuple[UUID, int, list[Mensagem]]:
+        """Grava a pergunta (criando a conversa se preciso) e devolve o histórico anterior.
+
+        Separado do streaming para o roteador responder 404 antes de abrir o SSE.
+        """
+        async with self._sm() as s, s.begin():
+            if conversa_id is None:
+                conversa_id = (
+                    await s.execute(
+                        text("INSERT INTO conversa (titulo) VALUES (:t) RETURNING id"),
+                        {"t": _titulo(pergunta)},
+                    )
+                ).scalar_one()
+                anteriores: list[Mensagem] = []
+            else:
+                existe = (
+                    await s.execute(
+                        text("SELECT 1 FROM conversa WHERE id = :c FOR UPDATE"), {"c": conversa_id}
+                    )
+                ).first()
+                if existe is None:
+                    raise ConversaNaoEncontrada(str(conversa_id))
+                linhas = (
+                    await s.execute(
+                        text("""SELECT papel, conteudo FROM mensagem WHERE conversa_id = :c
+                                ORDER BY criado_em DESC, id DESC LIMIT :n"""),
+                        {"c": conversa_id, "n": self._settings.chat_max_historico},
+                    )
+                ).all()
+                anteriores = [Mensagem(r.papel, r.conteudo) for r in reversed(linhas)]
+                # o histórico precisa começar pelo usuário (API da Anthropic)
+                while anteriores and anteriores[0].papel != "user":
+                    anteriores.pop(0)
+                await s.execute(
+                    text("UPDATE conversa SET atualizado_em = now() WHERE id = :c"),
+                    {"c": conversa_id},
+                )
+            mid = (
+                await s.execute(
+                    text("""INSERT INTO mensagem (conversa_id, papel, conteudo, data_referencia)
+                            VALUES (:c, 'user', :t, :d) RETURNING id"""),
+                    {"c": conversa_id, "t": pergunta, "d": data_referencia},
+                )
+            ).scalar_one()
+        return conversa_id, mid, anteriores
+
+    async def responder(
+        self,
+        conversa_id: UUID,
+        mensagem_usuario_id: int,
+        anteriores: list[Mensagem],
+        pergunta: str,
+        data_referencia: date,
+    ) -> AsyncIterator[EventoChat]:
+        yield Inicio(conversa_id, mensagem_usuario_id, data_referencia)
+        inicio = time.perf_counter()
+        ctx = ContextoFerramentas(self._sm, self._embeddings, self._settings, data_referencia)
+        filtro = FiltroCitacoes(lambda tid: tid in ctx.recuperados)
+        est = _Estado()
+        situacao: dict[str, Any] = {}
+        try:
+            llm = self.verificar_llm()
+            est.modelo = llm.nome
+            eventos = llm.responder(
+                montar_system(self._system, data_referencia),
+                [*anteriores, Mensagem("user", pergunta)],
+                criar_ferramentas(ctx),
+            )
+            async for ev in eventos:
+                if isinstance(ev, TextoDelta):
+                    liberado, novas = filtro.alimentar(ev.texto)
+                    async for saida in self._saidas(liberado, novas, est, filtro):
+                        yield saida
+                elif isinstance(ev, FerramentaChamada):
+                    est.ferramentas += 1
+                    yield FerramentaEvento(ev.nome, "chamada")
+                elif isinstance(ev, FerramentaResultado):
+                    _anotar_ordem(est, ctx.recuperados)
+                    yield FerramentaEvento(ev.nome, "resultado", ev.erro)
+                elif isinstance(ev, Recusa):
+                    situacao["recusa"] = ev.categoria or "sem categoria"
+                    yield RecusaEvento(ev.categoria)
+                elif isinstance(ev, Fim):
+                    est.modelo = ev.modelo or est.modelo
+                    est.uso = dict(ev.uso)
+                    if ev.custo_usd is not None:
+                        est.uso["custo_usd"] = ev.custo_usd
+                    if ev.motivo:
+                        est.uso["motivo"] = ev.motivo
+            liberado, novas = filtro.finalizar()
+            async for saida in self._saidas(liberado, novas, est, filtro):
+                yield saida
+        except Exception as exc:
+            log.exception("turno do chat falhou (conversa %s)", conversa_id)
+            situacao["erro"] = type(exc).__name__
+            yield ErroEvento("Não foi possível concluir a resposta. Tente de novo.")
+        except BaseException:
+            situacao["interrompida"] = True  # cliente desconectou (cancelamento)
+            raise
+        finally:
+            _anotar_ordem(est, ctx.recuperados)
+            uso = {
+                **est.uso,
+                **situacao,
+                "latencia_ms": round((time.perf_counter() - inicio) * 1000),
+                "ferramentas": est.ferramentas,
+                "citacoes_invalidas": filtro.invalidas,
+            }
+            mid = await asyncio.shield(
+                self._persistir(conversa_id, data_referencia, est, filtro, uso)
+            )
+            log.info(
+                "turno: conversa=%s mensagem=%s modelo=%s latencia_ms=%s ferramentas=%d "
+                "recuperados=%d citacoes_invalidas=%d",
+                conversa_id,
+                mid,
+                est.modelo,
+                uso["latencia_ms"],
+                est.ferramentas,
+                len(est.ordem_recuperados),
+                filtro.invalidas,
+            )
+        validas = sum(1 for c in filtro.avaliadas.values() if c.valida)
+        yield Final(mid, validas, filtro.invalidas, uso)
+
+    async def _saidas(
+        self,
+        liberado: str,
+        novas: list[CitacaoAvaliada],
+        est: _Estado,
+        filtro: FiltroCitacoes,
+    ) -> AsyncIterator[EventoChat]:
+        # metadados do chip antes do texto que contém o marcador: a UI já tem o que exibir
+        if novas:
+            for t in await self._trechos([c.trecho_id for c in novas if c.trecho_id is not None]):
+                yield Citacao(t)
+        for m in filtro.removidas_novas():
+            yield CitacaoRemovida(m)
+        if liberado:
+            est.texto.append(liberado)
+            yield Texto(liberado)
+
+    async def _trechos(self, ids: list[int]) -> list[dict[str, Any]]:
+        if not ids:
+            return []
+        async with self._sm() as s:
+            linhas = (
+                await s.execute(
+                    text("""
+                    SELECT t.id, d.identificador AS norma, d.tipo AS tipo_documento, d.versao,
+                           t.caminho_hierarquico AS caminho, t.chave_dispositivo AS dispositivo,
+                           t.tipo_trecho, left(t.texto, :n) AS texto,
+                           t.vigencia_inicio, t.vigencia_fim, d.url_oficial
+                    FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+                    WHERE t.id = ANY(CAST(:ids AS bigint[]))
+                    """),
+                    {"ids": ids, "n": MAX_TEXTO_CHIP},
+                )
+            ).all()
+        por_id = {r.id: r for r in linhas}
+        return [
+            {
+                "id": r.id,
+                "norma": r.norma,
+                "tipo_documento": r.tipo_documento,
+                "versao": r.versao,
+                "caminho": r.caminho,
+                "dispositivo": r.dispositivo,
+                "tipo_trecho": r.tipo_trecho,
+                "texto": r.texto,
+                "vigencia_inicio": r.vigencia_inicio.isoformat() if r.vigencia_inicio else None,
+                "vigencia_fim": r.vigencia_fim.isoformat() if r.vigencia_fim else None,
+                "url_oficial": r.url_oficial,
+            }
+            for i in ids
+            if (r := por_id.get(i)) is not None
+        ]
+
+    async def _persistir(
+        self,
+        conversa_id: UUID,
+        data_referencia: date,
+        est: _Estado,
+        filtro: FiltroCitacoes,
+        uso: dict[str, Any],
+    ) -> int:
+        async with self._sm() as s, s.begin():
+            mid: int = (
+                await s.execute(
+                    text("""INSERT INTO mensagem (conversa_id, papel, conteudo, data_referencia,
+                                modelo, uso)
+                            VALUES (:c, 'assistant', :t, :d, :m, CAST(:u AS jsonb))
+                            RETURNING id"""),
+                    {
+                        "c": conversa_id,
+                        "t": "".join(est.texto),
+                        "d": data_referencia,
+                        "m": est.modelo,
+                        "u": _json(uso),
+                    },
+                )
+            ).scalar_one()
+            if est.ordem_recuperados:
+                await s.execute(
+                    text("""INSERT INTO recuperacao (mensagem_id, trecho_id, posicao, origem)
+                            SELECT :m, t.id, :p, 'ferramenta' FROM trecho t WHERE t.id = :t"""),
+                    [
+                        {"m": mid, "t": tid, "p": i}
+                        for i, tid in enumerate(est.ordem_recuperados, start=1)
+                    ],
+                )
+            if filtro.avaliadas:
+                ids = [c.trecho_id for c in filtro.avaliadas.values() if c.trecho_id is not None]
+                existentes = set(
+                    (
+                        await s.execute(
+                            text("SELECT id FROM trecho WHERE id = ANY(CAST(:i AS bigint[]))"),
+                            {"i": ids},
+                        )
+                    ).scalars()
+                )
+                await s.execute(
+                    text("""INSERT INTO citacao (mensagem_id, marcador, trecho_id, valida)
+                            VALUES (:m, :k, :t, :v)"""),
+                    [
+                        {
+                            "m": mid,
+                            "k": c.marcador[:200],
+                            # ID inválido que existe na base fica registrado (auditoria)
+                            "t": c.trecho_id if c.trecho_id in existentes else None,
+                            "v": c.valida,
+                        }
+                        for c in filtro.avaliadas.values()
+                    ],
+                )
+        return mid
+
+
+def _anotar_ordem(est: _Estado, recuperados: set[int]) -> None:
+    vistos = set(est.ordem_recuperados)
+    est.ordem_recuperados.extend(sorted(recuperados - vistos))
+
+
+def _titulo(pergunta: str) -> str:
+    t = " ".join(pergunta.split())
+    return t if len(t) <= 80 else t[:79] + "…"
+
+
+def _json(dados: Any) -> str:
+    return json.dumps(dados, ensure_ascii=False, default=str)

@@ -1,0 +1,222 @@
+"""POST /chat (SSE) e GET /conversas/{id}.
+
+Eventos SSE (`event:` + `data:` JSON), na ordem em que acontecem:
+
+| evento | dados |
+|---|---|
+| `inicio` | conversa_id, mensagem_usuario_id, data_referencia |
+| `ferramenta` | nome, estado (chamada/resultado), erro |
+| `citacao` | metadados do trecho citado (chega antes do texto que contém o marcador) |
+| `texto` | pedaço da resposta, já sem citações inválidas |
+| `citacao_removida` | marcador inválido retirado do texto |
+| `recusa` | categoria |
+| `erro` | mensagem genérica (detalhe só no log, mascarado) |
+| `fim` | mensagem_id, citacoes_validas, citacoes_invalidas, uso |
+
+Comentários `: ping` a cada 15 s mantêm a conexão viva enquanto o modelo pensa ou busca.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+from collections.abc import AsyncIterator
+from dataclasses import asdict
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import text
+
+from app.chat.orquestrador import (
+    Citacao,
+    CitacaoRemovida,
+    ConversaNaoEncontrada,
+    ErroEvento,
+    EventoChat,
+    FerramentaEvento,
+    Final,
+    Inicio,
+    RecusaEvento,
+    ServicoChat,
+    Texto,
+)
+from app.llm import ErroLLM
+
+router = APIRouter()
+INTERVALO_PING = 15.0
+DATA_MIN, DATA_MAX = date(2020, 1, 1), date(2040, 12, 31)
+# Brasília sem horário de verão desde 2019: offset fixo dispensa tzdata na imagem slim.
+BRASILIA = timezone(timedelta(hours=-3))
+
+
+def hoje() -> date:
+    return datetime.now(BRASILIA).date()
+
+
+class PedidoChat(BaseModel):
+    mensagem: str = Field(min_length=1, max_length=8000)
+    data_referencia: date | None = None  # vazio = hoje (Brasília)
+    conversa_id: UUID | None = None
+
+    @field_validator("mensagem")
+    @classmethod
+    def _nao_vazia(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("mensagem vazia")
+        return v.strip()
+
+    @field_validator("data_referencia")
+    @classmethod
+    def _faixa(cls, v: date | None) -> date | None:
+        if v is not None and not DATA_MIN <= v <= DATA_MAX:
+            raise ValueError(f"data_referencia fora de {DATA_MIN} a {DATA_MAX}")
+        return v
+
+
+_NOMES: dict[type, str] = {
+    Inicio: "inicio",
+    Texto: "texto",
+    Citacao: "citacao",
+    CitacaoRemovida: "citacao_removida",
+    FerramentaEvento: "ferramenta",
+    RecusaEvento: "recusa",
+    ErroEvento: "erro",
+    Final: "fim",
+}
+
+
+def formatar_sse(ev: EventoChat) -> str:
+    dados: Any = ev.trecho if isinstance(ev, Citacao) else asdict(ev)
+    corpo = json.dumps(dados, ensure_ascii=False, default=str)
+    return f"event: {_NOMES[type(ev)]}\ndata: {corpo}\n\n"
+
+
+async def _com_ping(eventos: AsyncIterator[EventoChat]) -> AsyncIterator[str]:
+    """Consome o turno numa tarefa à parte e intercala pings; desconexão cancela o turno."""
+    fila: asyncio.Queue[EventoChat | None] = asyncio.Queue()
+
+    async def produzir() -> None:
+        try:
+            async for ev in eventos:
+                await fila.put(ev)
+        finally:
+            await fila.put(None)
+
+    tarefa = asyncio.create_task(produzir())
+    try:
+        while True:
+            try:
+                ev = await asyncio.wait_for(fila.get(), INTERVALO_PING)
+            except TimeoutError:
+                yield ": ping\n\n"
+                continue
+            if ev is None:
+                break
+            yield formatar_sse(ev)
+        await tarefa  # propaga exceção inesperada do produtor
+    finally:
+        if not tarefa.done():
+            tarefa.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await tarefa
+
+
+def _servico(request: Request) -> ServicoChat:
+    servico: ServicoChat | None = getattr(request.app.state, "chat", None)
+    if servico is None:
+        raise HTTPException(503, "chat indisponível (prompt de sistema não carregado)")
+    return servico
+
+
+@router.post("/chat")
+async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
+    servico = _servico(request)
+    try:
+        servico.verificar_llm()
+    except ErroLLM as exc:
+        raise HTTPException(503, str(exc)) from exc
+    data_ref = pedido.data_referencia or hoje()
+    try:
+        conversa_id, mid, anteriores = await servico.abrir(
+            pedido.mensagem, data_ref, pedido.conversa_id
+        )
+    except ConversaNaoEncontrada as exc:
+        raise HTTPException(404, "conversa não encontrada") from exc
+    eventos = servico.responder(conversa_id, mid, anteriores, pedido.mensagem, data_ref)
+    return StreamingResponse(
+        _com_ping(eventos),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@router.get("/conversas/{conversa_id}")
+async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
+    sm = request.app.state.sessionmaker
+    async with sm() as s:
+        c = (
+            await s.execute(
+                text("SELECT id, titulo, criado_em, atualizado_em FROM conversa WHERE id = :c"),
+                {"c": conversa_id},
+            )
+        ).first()
+        if c is None:
+            raise HTTPException(404, "conversa não encontrada")
+        mensagens = (
+            await s.execute(
+                text("""SELECT id, papel, conteudo, data_referencia, modelo, criado_em
+                        FROM mensagem WHERE conversa_id = :c ORDER BY criado_em, id"""),
+                {"c": conversa_id},
+            )
+        ).all()
+        citacoes = (
+            await s.execute(
+                text("""
+                SELECT ci.mensagem_id, t.id, d.identificador AS norma, d.versao,
+                       t.caminho_hierarquico AS caminho, t.vigencia_inicio, t.vigencia_fim,
+                       d.url_oficial
+                FROM citacao ci JOIN mensagem m ON m.id = ci.mensagem_id
+                JOIN trecho t ON t.id = ci.trecho_id
+                JOIN documento_fonte d ON d.id = t.documento_id
+                WHERE m.conversa_id = :c AND ci.valida
+                ORDER BY ci.id
+                """),
+                {"c": conversa_id},
+            )
+        ).all()
+    por_msg: dict[int, list[dict[str, Any]]] = {}
+    for r in citacoes:
+        por_msg.setdefault(r.mensagem_id, []).append(
+            {
+                "id": r.id,
+                "norma": r.norma,
+                "versao": r.versao,
+                "caminho": r.caminho,
+                "vigencia_inicio": r.vigencia_inicio,
+                "vigencia_fim": r.vigencia_fim,
+                "url_oficial": r.url_oficial,
+            }
+        )
+    return {
+        "id": c.id,
+        "titulo": c.titulo,
+        "criado_em": c.criado_em,
+        "atualizado_em": c.atualizado_em,
+        "mensagens": [
+            {
+                "id": m.id,
+                "papel": m.papel,
+                "conteudo": m.conteudo,
+                "data_referencia": m.data_referencia,
+                "modelo": m.modelo,
+                "criado_em": m.criado_em,
+                "citacoes": por_msg.get(m.id, []),
+            }
+            for m in mensagens
+        ],
+    }

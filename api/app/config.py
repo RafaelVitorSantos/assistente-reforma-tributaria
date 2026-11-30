@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     busca_reranker_modelo: str = "BAAI/bge-reranker-v2-m3"
     busca_reranker_candidatos: int = 30
 
+    # Chat (Fase 2). PROMPTS_DIR vazio = <repo>/prompts (local) ou /app/prompts (volume no compose).
+    prompts_dir: str | None = None
+    chat_max_historico: int = 20  # mensagens anteriores da conversa enviadas ao LLM
+
     cors_origins: list[str] = ["http://localhost:3001"]
 
 
