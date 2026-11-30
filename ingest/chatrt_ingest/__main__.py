@@ -311,7 +311,11 @@ def cmd_avaliar_busca(args: argparse.Namespace) -> None:
 def cmd_avaliar_chat(args: argparse.Namespace) -> None:
     from chatrt_ingest.avaliar_chat import avaliar as avaliar_chat
 
-    md, resultados = avaliar_chat(Path("eval/perguntas.yaml"), args.ids or None)
+    md, resultados = avaliar_chat(
+        Path("eval/perguntas.yaml"),
+        args.ids or None,
+        Path(args.reaproveitar) if args.reaproveitar else None,
+    )
     destino = Path("docs/relatorios/eval-llm.md")
     destino.write_text(md, encoding="utf-8")
     invalidas = sum(r.citacoes_invalidas for r in resultados)
@@ -365,6 +369,10 @@ def main(argv: list[str] | None = None) -> None:
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
     ac = sub.add_parser("avaliar-chat", help="eval do LLM: citação, abstenção, alucinação (custa)")
     ac.add_argument("--ids", nargs="*", help="só estas perguntas (rt-001 …)")
+    ac.add_argument(
+        "--reaproveitar",
+        help="bruto anterior (data/eval/llm-*.json): reconfere sem chamar o LLM; refaz só os erros",
+    )
     sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
     tb = sub.add_parser("ingerir-tabelas", help="IT 2025.002: CST, cClassTrib, cCredPres")

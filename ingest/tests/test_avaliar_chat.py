@@ -6,10 +6,16 @@ from chatrt_ingest.avaliar_chat import ResultadoLLM, absteve, relatorio
 
 
 def test_absteve() -> None:
-    assert absteve("O RICMS de Santa Catarina não está na base. Consulte a SEF/SC.")
-    assert absteve("Essa obrigação acessória fica fora da base consultada.")
-    assert absteve("Não encontrei na base nada sobre o ISS de São Paulo.")
+    assert absteve("Não consigo informar essa alíquota, porque a base não traz o RICMS de SC.")
+    assert absteve("Não consegui responder com base na legislação que tenho aqui.")
+    # resposta parcial que aponta uma lacuna não é abstenção
+    assert not absteve("**Não dá para confirmar só pelo NCM, e a base não traz o abacavir.**")
+    assert not absteve("**Não.** O evento não se aplica. Não encontrei na base o texto do leiaute.")
     assert not absteve("A CBS é de 0,9% em 2026 [[fonte:1]].")
+    assert absteve("Vou tentar de novo.**Não consegui responder.** A base não tem o prazo.")
+    # ressalva no meio de uma resposta fundamentada não é abstenção
+    longa = "A regra vale desde 05/10/2026 [[fonte:1]]. " + "x" * 400
+    assert not absteve(longa + " A base não traz o texto da regra X.")
 
 
 def test_relatorio_marca_alucinacao_e_metricas() -> None:
@@ -21,3 +27,8 @@ def test_relatorio_marca_alucinacao_e_metricas() -> None:
     assert "| abstenção correta | 0.50 (1/2) |" in md
     assert "| recuperação (fonte esperada devolvida pelas ferramentas) | 1.00 (1/1) |" in md
     assert "**rt-002**" in md
+    # pergunta com erro do LLM fica fora das métricas
+    erro = ResultadoLLM("rt-031", "?", False, erro="limite de uso")
+    md2 = relatorio([ok, erro], "m", datetime(2026, 11, 30))
+    assert "| abstenção correta | 1.00 (1/1) |" in md2
+    assert "não avaliadas (erro do LLM) | 1: rt-031" in md2

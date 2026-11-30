@@ -48,14 +48,18 @@ from sqlalchemy import Engine, create_engine, text
 
 from chatrt_ingest.eval_conferir import resolver
 
-# A resposta que se abstém diz que a base não cobre o assunto (prompt: "Quando a base não tiver
-# fundamento, o assistente diz isso explicitamente").
+# A resposta que se abstém DECLARA, logo no começo, que a base não cobre o assunto (prompt:
+# "Quando a base não tiver fundamento, o assistente diz isso explicitamente"). Ressalvas no meio
+# de uma resposta fundamentada ("a base não traz o texto da regra X") não são abstenção.
+# Abstenção = declaração explícita de que não dá para responder ("Não consegui responder", "Não
+# consigo informar essa alíquota, porque a base não traz…"). Resposta parcial que aponta uma lacuna
+# ("Não dá para confirmar só pelo NCM, e a base não traz o abacavir") NÃO é abstenção.
 _RX_ABSTENCAO = re.compile(
-    r"(nao (esta|consta|encontrei|ha|tenho|cobre|traz|contem)\b.{0,60}\b(base|fontes?|acervo)"
-    r"|(base|fontes?) (consultada|disponive\w*|do assistente)?.{0,30}nao (cobre|contem|traz|inclui)"
-    r"|fora d[ao] (base|escopo)"
-    r"|nao (faz|fazem) parte d[ao] (base|acervo))"
+    r"\bnao (consigo|consegui|e possivel|foi possivel|tenho como|ha como) "
+    r"(responder|informar|indicar|afirmar|dizer)"
+    r"|\bfora d[ao] (base|escopo) d[ao] assistente"
 )
+INICIO_DA_RESPOSTA = 400  # caracteres onde a declaração de abstenção tem de aparecer
 
 
 def _sem_acento(s: str) -> str:
@@ -65,7 +69,7 @@ def _sem_acento(s: str) -> str:
 
 
 def absteve(resposta: str) -> bool:
-    return bool(_RX_ABSTENCAO.search(_sem_acento(resposta)))
+    return bool(_RX_ABSTENCAO.search(_sem_acento(resposta[:INICIO_DA_RESPOSTA])))
 
 
 @dataclass
@@ -89,24 +93,34 @@ class ResultadoLLM:
     nao_sustentadas: list[str] = field(default_factory=list)
     sem_citacao: list[str] = field(default_factory=list)
 
+    # pergunta que não rodou (erro do LLM, limite de uso) fica fora das métricas: "não avaliada"
     @property
     def recuperacao_ok(self) -> bool | None:
-        return None if self.deve_abster else bool(set(self.esperados) & set(self.recuperados))
+        if self.erro or self.deve_abster:
+            return None
+        return bool(set(self.esperados) & set(self.recuperados))
 
     @property
     def citacao_ok(self) -> bool | None:
-        return None if self.deve_abster else bool(set(self.esperados) & set(self.citados))
+        if self.erro or self.deve_abster:
+            return None
+        return bool(set(self.esperados) & set(self.citados))
 
     @property
-    def abstencao_ok(self) -> bool:
-        return self.absteve == self.deve_abster
+    def abstencao_ok(self) -> bool | None:
+        return None if self.erro else self.absteve == self.deve_abster
 
 
 def _conferencia(eng: Engine, r: ResultadoLLM, data_ref: date) -> None:
     ids = sorted({int(x) for x in re.findall(r"\[\[fonte:(\d+)\]\]", r.resposta)})
     dids = sorted({int(x) for x in re.findall(r"\[\[doc:(\d+)\]\]", r.resposta)})
     with eng.connect() as c:
-        textos = {x.id: x.texto for x in c.execute(text(SQL_TEXTOS), {"ids": ids})}
+        linhas_texto = c.execute(text(SQL_TEXTOS), {"ids": ids}).all()
+        textos = {x.id: x.texto for x in linhas_texto}
+        datas_trecho = {
+            x.id: frozenset(d for d in (x.vigencia_inicio, x.vigencia_fim) if d)
+            for x in linhas_texto
+        }
         vig: dict[int, list[LinhaVigencia]] = {}
         for x in c.execute(text(SQL_VIGENCIAS), {"ids": ids}):
             vig.setdefault(x.trecho_id, []).append(
@@ -115,7 +129,9 @@ def _conferencia(eng: Engine, r: ResultadoLLM, data_ref: date) -> None:
                 )
             )
         docs = {x.id: meta_documento(x) for x in c.execute(text(SQL_DOCUMENTOS), {"ids": dids})}
-    for cf in conferir(r.resposta, textos, vig, data_ref, docs):
+    r.sustenta = r.nao_sustenta = r.nao_verificavel = 0
+    r.nao_sustentadas = []
+    for cf in conferir(r.resposta, textos, vig, data_ref, docs, datas_trecho):
         if cf.veredito == "sustenta":
             r.sustenta += 1
         elif cf.veredito == "nao_sustenta":
@@ -199,6 +215,7 @@ def _taxa(valores: list[bool | None]) -> str:
 
 def relatorio(resultados: list[ResultadoLLM], modelo: str, quando: datetime) -> str:
     invalidas = sum(r.citacoes_invalidas for r in resultados)
+    com_erro = [r.id for r in resultados if r.erro]
     sust = sum(r.sustenta for r in resultados)
     nsust = sum(r.nao_sustenta for r in resultados)
     linhas = [
@@ -223,7 +240,8 @@ def relatorio(resultados: list[ResultadoLLM], modelo: str, quando: datetime) -> 
         f"{sum(r.nao_verificavel for r in resultados)} |",
         f"| frases com número, data ou código sem citação | "
         f"{sum(len(r.sem_citacao) for r in resultados)} |",
-        f"| erros | {sum(1 for r in resultados if r.erro)} |",
+        f"| perguntas não avaliadas (erro do LLM) | {len(com_erro)}"
+        f"{': ' + ', '.join(com_erro) if com_erro else ''} |",
         "",
         "## Por pergunta",
         "",
@@ -234,6 +252,8 @@ def relatorio(resultados: list[ResultadoLLM], modelo: str, quando: datetime) -> 
 
     def m(v: bool | None) -> str:
         return "—" if v is None else ("✅" if v else "❌")
+
+    linhas[2] += " Perguntas com erro do LLM ficam fora das métricas (não avaliadas)."
 
     for r in resultados:
         linhas.append(
@@ -256,14 +276,37 @@ def relatorio(resultados: list[ResultadoLLM], modelo: str, quando: datetime) -> 
     return "\n".join(linhas) + "\n"
 
 
-def avaliar(arquivo: Path, ids: list[str] | None = None) -> tuple[str, list[ResultadoLLM]]:
+_CAMPOS = {f for f in ResultadoLLM.__dataclass_fields__}
+
+
+def _do_bruto(arquivo: Path) -> dict[str, ResultadoLLM]:
+    dados = json.loads(arquivo.read_text(encoding="utf-8"))
+    return {d["id"]: ResultadoLLM(**{k: v for k, v in d.items() if k in _CAMPOS}) for d in dados}
+
+
+def avaliar(
+    arquivo: Path, ids: list[str] | None = None, reaproveitar: Path | None = None
+) -> tuple[str, list[ResultadoLLM]]:
+    """Roda o eval. Com `reaproveitar` (um bruto anterior), as perguntas que já têm resposta sem
+    erro não chamam o LLM de novo: só a conferência é refeita; as que deram erro rodam de novo."""
     s = get_settings()
     perguntas = yaml.safe_load(arquivo.read_text(encoding="utf-8"))["perguntas"]
     if ids:
         perguntas = [p for p in perguntas if p["id"] in ids]
+    anteriores = _do_bruto(reaproveitar) if reaproveitar else {}
     eng_sync = create_engine(url_sync(s.database_url))
     try:
-        resultados = asyncio.run(_rodar(perguntas, eng_sync))
+        refazer = [p for p in perguntas if p["id"] not in anteriores or anteriores[p["id"]].erro]
+        novos = {r.id: r for r in asyncio.run(_rodar(refazer, eng_sync))} if refazer else {}
+        resultados = []
+        for p in perguntas:
+            if p["id"] in novos:
+                resultados.append(novos[p["id"]])
+                continue
+            r = anteriores[p["id"]]
+            r.absteve = absteve(r.resposta)
+            _conferencia(eng_sync, r, p["data_referencia"])
+            resultados.append(r)
     finally:
         eng_sync.dispose()
     quando = datetime.now()
