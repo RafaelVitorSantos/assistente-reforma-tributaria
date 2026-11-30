@@ -39,6 +39,8 @@ services:
     volumes:
       # cache do modelo de embeddings BGE-M3 (baixado no 1º uso; sobrevive a rebuilds)
       - hfcache:/home/chatrt/.cache/huggingface
+      # prompt de sistema versionado em prompts/ (fora do contexto de build da api)
+      - ./prompts:/app/prompts:ro
     depends_on:
       migrate:
         condition: service_completed_successfully

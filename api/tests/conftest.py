@@ -9,6 +9,9 @@ from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import OperationalError
 
+# Testes nunca carregam o BGE-M3 real (~2,2 GB) na subida do app (app.main lê isto ao importar).
+os.environ.setdefault("CHAT_PRE_CARREGAR_EMBEDDINGS", "false")
+
 API_DIR = Path(__file__).resolve().parents[1]
 TEST_DATABASE_URL = os.environ.get(
     "TEST_DATABASE_URL", "postgresql+psycopg://chatrt:chatrt@localhost:5433/chatrt_test"

@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -45,6 +46,8 @@ class BgeM3LocalProvider:
         self._lote = lote
         self._carregar = carregar
         self._st: Any = None
+        # pré-carga na subida da API e a 1ª busca podem chegar juntas: carrega uma vez só
+        self._trava = threading.Lock()
 
     @property
     def identificador(self) -> str:
@@ -56,7 +59,9 @@ class BgeM3LocalProvider:
 
     def _modelo(self) -> Any:
         if self._st is None:
-            self._st = self._carregar(self._nome)
+            with self._trava:
+                if self._st is None:
+                    self._st = self._carregar(self._nome)
         return self._st
 
     def embutir_documentos(self, textos: Sequence[str]) -> list[list[float]]:

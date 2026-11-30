@@ -30,3 +30,16 @@
    mesmo módulo.
 6. **Tamanho:** cada trecho devolvido é cortado em 2.500 caracteres; as 8 linhas de vigência de uma
    regra vão compactadas (só situação, datas, precisão e nota).
+7. **Dispositivos superiores com ID próprio** (29/11/2026, após o critério de aceite).
+   `buscar_legislacao` e `obter_dispositivo` devolvem, para cada parágrafo, inciso, alínea ou item,
+   o caput e os dispositivos acima dele, vigentes na data:
+   - os superiores vêm em `dispositivos_superiores`, cada um com ID citável que entra em
+     `recuperados`;
+   - o trecho filho aponta para eles em `superiores` e deixa de levar o campo `contexto`;
+   - no texto citado por uma emenda (`art2.cit.art125.par4`), a hierarquia começa no dispositivo
+     citado (art. 125), não no artigo da emenda.
+
+   Motivo: com o caput só no contexto do inciso, o modelo lia "0,1%" no caput do art. 343 e citava
+   o inciso II ("compor o Fundo de Compensação…"). O ID era válido, mas o texto não sustentava a
+   frase. O prompt passou a dizer: "cite o trecho cujo próprio texto sustenta a afirmação; o
+   contexto serve para entender, não para citar".
