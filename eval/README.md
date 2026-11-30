@@ -13,12 +13,20 @@
 | `validado`           | bool        | `true` só depois da revisão do especialista fiscal                        |
 | `interpretacao`      | str (opcional) | por que a pergunta depende de interpretação jurídica (destaque na revisão) |
 
-Métricas do `make eval` (Fase 4):
+Métricas do `make eval` (item 5 da Fase 2, ADR 0021):
 
 - **recuperação@k**: a fonte esperada aparece entre os k trechos recuperados?
 - **acerto de citação**: as citações da resposta apontam para as fontes esperadas?
 - **abstenção correta**: abstém quando `deve_abster`, e só nesses casos.
 - **citação alucinada**: citou um ID que não estava no contexto. É falha grave e deve ser **zero**.
+- **sustentação**: o texto do trecho citado (ou os metadados do documento citado como `[[doc:ID]]`)
+  contém os números, datas e códigos da afirmação. Data derivada (véspera, prazo calculado) não
+  sustenta.
+- **frases sem citação**: número, data ou código sem marcador.
+
+Comandos: `python -m chatrt_ingest avaliar-busca` (recuperação, sem LLM) e
+`python -m chatrt_ingest avaliar-chat [--ids rt-001 …]` (LLM real, uma chamada por pergunta; sai com
+erro se houver citação alucinada). `make eval` roda a conferência das fontes e os dois.
 
 As fontes são referenciadas por dispositivo, não por ID de trecho, porque os IDs mudam a cada reingestão.
 O runner resolve `"LC 214/2025 art. 343"` → `chave_dispositivo` na data de referência.
@@ -37,3 +45,7 @@ fonte não resolver.
 > Cobertura: leis (rt-001, 006, 007, 008, 022 a 028), obrigatoriedade legal e combinações incertas
 > (rt-003, 004, 005, 009, 018 a 021), regras de NT, precedência entre NTs, eventos e seções (rt-010 a
 > 017) e abstenção (rt-002, 029, 030).
+
+> Estado (30/11/2026): 32 perguntas, 0 fontes não resolvidas. 1ª rodada do eval do LLM, com 30 das
+> 32 avaliadas (limite de uso da assinatura nas duas últimas): 0 citações alucinadas, abstenção
+> correta 1,00, acerto de citação 0,96, sustentação 0,94. Ver `docs/relatorios/eval-llm.md` e ADR 0021.
