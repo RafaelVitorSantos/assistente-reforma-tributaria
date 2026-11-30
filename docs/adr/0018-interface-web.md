@@ -62,6 +62,13 @@ inteira após ~15 a 20 s. Enquanto isso, a interface mostra as ferramentas e "Pe
 redigindo…". O modo `api` (SDK da Anthropic) faz o streaming de cada pedaço pelo nosso próprio
 loop.
 
+**Decisão do especialista (29/11/2026):** manter `agent_sdk` como padrão, com a resposta inteira e
+o indicador de progresso. O README explica que o modo `api` dá streaming real, com cobrança por uso.
+
+**Reavaliar a cada versão nova do `claude-agent-sdk`.** Teste: uma ferramenta falsa e um pedido de
+texto longo depois dela. Se os pedaços de texto chegarem espalhados ao longo da geração, e não em
+poucos milissegundos no fim, a limitação acabou. Nesse caso, remova esta seção e o aviso do README.
+
 ## Consequências
 
 - O SSE e o proxy estão prontos para streaming real. A limitação está no modo `agent_sdk`.

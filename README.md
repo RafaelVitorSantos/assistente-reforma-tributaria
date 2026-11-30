@@ -51,6 +51,21 @@ por um token no `.env`:
 > assinatura. Para uso por terceiros, ou em serviço compartilhado, use `LLM_PROVIDER=api` com chave
 > de API.
 
+### Streaming da resposta: `agent_sdk` × `api`
+
+| | `agent_sdk` (padrão) | `api` |
+|---|---|---|
+| Cobrança | pela sua assinatura do Claude Code | **por uso** (tokens), na conta da chave |
+| Exige no `.env` | `CLAUDE_CODE_OAUTH_TOKEN` | `ANTHROPIC_API_KEY` |
+| Texto da resposta | aparece **inteiro**, depois de ~15 a 20 s | aparece **aos poucos** (streaming real) |
+
+No modo `agent_sdk`, o SDK do Claude Agent entrega de uma vez o texto que vem depois de uma consulta
+à base, e toda resposta consulta a base antes de responder. Enquanto isso, a interface mostra o que
+está sendo pesquisado e o indicador "Pesquisando e redigindo…". Para ver a resposta aos poucos, use
+`LLM_PROVIDER=api` com uma `ANTHROPIC_API_KEY`, sabendo que esse modo é cobrado por uso. A limitação
+está registrada no [ADR 0018](docs/adr/0018-interface-web.md) e será reavaliada a cada versão nova
+do SDK.
+
 ## Subir tudo (Docker)
 
 ```bash
