@@ -13,6 +13,7 @@ from app.chat.rotas import router as chat_router
 from app.config import get_settings
 from app.db import criar_engine, criar_sessionmaker
 from app.embeddings import EmbeddingProvider, ErroEmbedding, criar_provider
+from app.fontes.rotas import router as fontes_router
 from app.llm import criar_llm
 from app.logging_config import configurar_logging
 
@@ -73,3 +74,4 @@ app.add_middleware(
 )
 app.include_router(health.router)
 app.include_router(chat_router)
+app.include_router(fontes_router)

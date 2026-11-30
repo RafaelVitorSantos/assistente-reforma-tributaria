@@ -1,0 +1,252 @@
+"""Explorador de fontes e painel de citação (PROMPT.md RF1 e RF4; ADR 0018).
+
+- `GET /fontes?data=`: normas e NTs da base, por identificador, com as versões e a situação de
+  cada uma na data (vigente, futura, encerrada, revogada, só metadados).
+- `GET /fontes/diff?de=&para=`: diferença entre duas versões da mesma NT, dispositivo a
+  dispositivo (criado, removido, alterado, com os dois textos).
+- `GET /trechos/{id}?data=`: o que o painel lateral mostra ao clicar num chip: texto, norma,
+  dispositivo, vigência, link oficial, situação da regra e histórico de redações.
+
+Somente leitura, sobre dados públicos da base.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from sqlalchemy import text
+
+from app.chat.rotas import hoje
+
+router = APIRouter()
+
+_SQL_FONTES = """
+    SELECT d.id, d.tipo, d.identificador, d.versao, d.titulo, d.orgao, d.url_oficial,
+           d.data_publicacao, d.vigencia_inicio, d.vigencia_fim, d.status, d.somente_metadados,
+           count(t.id) FILTER (WHERE t.busca_padrao) AS trechos,
+           count(t.id) FILTER (WHERE t.busca_padrao AND t.vigencia @> CAST(:data AS date))
+               AS vigentes
+    FROM documento_fonte d LEFT JOIN trecho t ON t.documento_id = d.id
+    GROUP BY d.id
+    ORDER BY d.tipo, d.identificador, d.data_publicacao NULLS FIRST, d.id
+"""
+
+_ORDEM_TIPO = {"ec": 0, "lc": 1, "lei": 2, "ato": 3, "nt": 4, "tabela": 5}
+
+
+def situacao_versao(r: Any, data_ref: date) -> str:
+    """Situação de uma versão na data, pelo que está em vigor na base (não só pelo status)."""
+    if r.somente_metadados:
+        return "somente_metadados"
+    if r.status == "revogado":
+        return "revogada"
+    if r.tipo != "nt" and r.status == "substituido":
+        # lei: versão anterior da coleta (o texto em vigor está na versão ativa). Na NT, cada
+        # versão tem a própria janela de vigência, e a situação sai dos trechos em vigor.
+        return "substituida"
+    if r.vigentes:
+        return "vigente"
+    if r.vigencia_inicio and r.vigencia_inicio > data_ref:
+        return "futura"
+    return "encerrada"
+
+
+@router.get("/fontes")
+async def fontes(request: Request, data: date | None = None) -> dict[str, Any]:
+    data_ref = data or hoje()
+    async with request.app.state.sessionmaker() as s:
+        linhas = (await s.execute(text(_SQL_FONTES), {"data": data_ref})).all()
+    grupos: dict[str, dict[str, Any]] = {}
+    for r in linhas:
+        g = grupos.setdefault(
+            r.identificador,
+            {
+                "identificador": r.identificador,
+                "tipo": r.tipo,
+                "orgao": r.orgao,
+                "titulo": r.titulo,
+                "versoes": [],
+            },
+        )
+        g["titulo"] = r.titulo or g["titulo"]
+        g["versoes"].append(
+            {
+                "documento_id": r.id,
+                "versao": r.versao,
+                "data_publicacao": r.data_publicacao,
+                "vigencia_inicio": r.vigencia_inicio,
+                "vigencia_fim": r.vigencia_fim,
+                "status": r.status,
+                "situacao": situacao_versao(r, data_ref),
+                "trechos": r.trechos,
+                "trechos_vigentes": r.vigentes,
+                "url_oficial": r.url_oficial,
+            }
+        )
+    lista = sorted(
+        grupos.values(), key=lambda g: (_ORDEM_TIPO.get(g["tipo"], 9), g["identificador"])
+    )
+    return {"data_referencia": data_ref, "fontes": lista}
+
+
+_SQL_DOC = """
+    SELECT id, tipo, identificador, versao, data_publicacao, vigencia_inicio, url_oficial
+    FROM documento_fonte WHERE id = ANY(CAST(:ids AS bigint[]))
+"""
+
+_SQL_DIFF = """
+    WITH a AS (SELECT chave_dispositivo AS chave, id, caminho_hierarquico, texto, ordem
+               FROM trecho WHERE documento_id = :de AND busca_padrao),
+         b AS (SELECT chave_dispositivo AS chave, id, caminho_hierarquico, texto, ordem
+               FROM trecho WHERE documento_id = :para AND busca_padrao)
+    SELECT coalesce(b.chave, a.chave) AS chave,
+           coalesce(b.caminho_hierarquico, a.caminho_hierarquico) AS dispositivo,
+           CASE WHEN a.id IS NULL THEN 'criado' WHEN b.id IS NULL THEN 'removido'
+                ELSE 'alterado' END AS tipo,
+           a.id AS id_anterior, a.texto AS texto_anterior, b.id AS id_novo, b.texto AS texto_novo
+    FROM a FULL JOIN b ON a.chave = b.chave
+    WHERE a.id IS NULL OR b.id IS NULL OR a.texto IS DISTINCT FROM b.texto
+    ORDER BY coalesce(b.ordem, a.ordem), 1
+"""
+
+# o cronograma muda em toda versão e não é dispositivo: fica fora do diff
+_FORA_DO_DIFF = {"cronograma"}
+
+
+@router.get("/fontes/diff")
+async def diff(
+    request: Request, de: int = Query(..., ge=1), para: int = Query(..., ge=1)
+) -> dict[str, Any]:
+    async with request.app.state.sessionmaker() as s:
+        docs = {r.id: r for r in await s.execute(text(_SQL_DOC), {"ids": [de, para]})}
+        if de not in docs or para not in docs:
+            raise HTTPException(404, "versão não encontrada")
+        if docs[de].identificador != docs[para].identificador or docs[de].tipo != "nt":
+            raise HTTPException(422, "o diff compara duas versões da mesma NT")
+        linhas = (await s.execute(text(_SQL_DIFF), {"de": de, "para": para})).all()
+
+    def doc(r: Any) -> dict[str, Any]:
+        return {
+            "documento_id": r.id,
+            "identificador": r.identificador,
+            "versao": r.versao,
+            "data_publicacao": r.data_publicacao,
+            "vigencia_inicio": r.vigencia_inicio,
+            "url_oficial": r.url_oficial,
+        }
+
+    diferencas = [dict(r._mapping) for r in linhas if r.chave not in _FORA_DO_DIFF]
+    contagem = {
+        t: sum(1 for d in diferencas if d["tipo"] == t) for t in ("criado", "alterado", "removido")
+    }
+    return {
+        "de": doc(docs[de]),
+        "para": doc(docs[para]),
+        "contagem": contagem,
+        "diferencas": diferencas,
+    }
+
+
+_SQL_TRECHO = """
+    SELECT t.id, t.documento_id, t.chave_dispositivo, t.caminho_hierarquico, t.tipo_trecho, t.texto,
+           t.contexto, t.vigencia_inicio, t.vigencia_fim, t.metadados->>'redacao' AS redacao,
+           d.tipo, d.identificador, d.versao, d.titulo, d.orgao, d.url_oficial, d.data_publicacao,
+           d.status, a.identificador AS alterado_por
+    FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+    LEFT JOIN documento_fonte a ON a.id = t.alterado_por_id
+    WHERE t.id = :id
+"""
+
+_SQL_HISTORICO = """
+    SELECT t.id, d.versao, t.vigencia_inicio, t.vigencia_fim, t.texto,
+           t.metadados->>'redacao' AS redacao, a.identificador AS alterado_por
+    FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+    LEFT JOIN documento_fonte a ON a.id = t.alterado_por_id
+    WHERE d.identificador = :i AND t.chave_dispositivo = :c
+      AND (d.tipo = 'nt' OR d.status = 'ativo')
+    ORDER BY t.vigencia_inicio, d.data_publicacao NULLS FIRST, t.id
+"""
+
+_SQL_REGRA = """
+    SELECT r.codigo, r.metadados, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio,
+           rv.vigencia_fim, rv.precisao, rv.nota
+    FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
+    WHERE r.trecho_id = :id
+    ORDER BY rv.modelo, rv.crt
+"""
+
+
+@router.get("/trechos/{trecho_id}")
+async def trecho(request: Request, trecho_id: int, data: date | None = None) -> dict[str, Any]:
+    data_ref = data or hoje()
+    async with request.app.state.sessionmaker() as s:
+        t = (await s.execute(text(_SQL_TRECHO), {"id": trecho_id})).first()
+        if t is None:
+            raise HTTPException(404, "trecho não encontrado")
+        historico = (
+            await s.execute(text(_SQL_HISTORICO), {"i": t.identificador, "c": t.chave_dispositivo})
+        ).all()
+        regra = (await s.execute(text(_SQL_REGRA), {"id": trecho_id})).all()
+    vigente = t.vigencia_inicio <= data_ref and (
+        t.vigencia_fim is None or data_ref < t.vigencia_fim
+    )
+    corpo: dict[str, Any] = {
+        "id": t.id,
+        "data_referencia": data_ref,
+        "vigente_na_data": vigente,
+        "documento": {
+            "documento_id": t.documento_id,
+            "tipo": t.tipo,
+            "identificador": t.identificador,
+            "versao": t.versao,
+            "titulo": t.titulo,
+            "orgao": t.orgao,
+            "data_publicacao": t.data_publicacao,
+            "status": t.status,
+            "url_oficial": t.url_oficial,
+        },
+        "dispositivo": t.caminho_hierarquico,
+        "chave": t.chave_dispositivo,
+        "tipo_trecho": t.tipo_trecho,
+        "texto": t.texto,
+        "contexto": t.contexto,
+        "vigencia": {"inicio": t.vigencia_inicio, "fim": t.vigencia_fim},
+        "redacao": t.redacao,
+        "alterado_por": t.alterado_por,
+        "historico": [
+            {
+                "id": h.id,
+                "versao": h.versao,
+                "vigencia": {"inicio": h.vigencia_inicio, "fim": h.vigencia_fim},
+                "redacao": h.redacao,
+                "alterado_por": h.alterado_por,
+                "texto": h.texto,
+                "igual_anterior": i > 0 and h.texto == historico[i - 1].texto,
+                "atual": h.id == t.id,
+            }
+            for i, h in enumerate(historico)
+        ],
+    }
+    if regra:
+        meta = regra[0].metadados or {}
+        corpo["regra"] = {
+            "codigo": regra[0].codigo,
+            "situacoes": [
+                {
+                    "modelo": r.modelo,
+                    "crt": r.crt,
+                    "situacao": r.situacao,
+                    "inicio": r.vigencia_inicio,
+                    "fim": r.vigencia_fim,
+                    "precisao": r.precisao,
+                    "nota": r.nota,
+                }
+                for r in regra
+            ],
+            "alertas": meta.get("alertas", []),
+            "precedencia": meta.get("precedencia"),
+            "removida_por": meta.get("removida_por"),
+        }
+    return corpo
