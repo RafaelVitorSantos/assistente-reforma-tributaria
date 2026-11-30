@@ -118,6 +118,7 @@ class AgentSdkLLMProvider:
 
         consulta = self._query_fn or query
         nomes: dict[str, str] = {}
+        fim: Fim | None = None
         async for msg in consulta(
             prompt=montar_prompt(historico), options=self.opcoes(system, ferramentas)
         ):
@@ -144,5 +145,9 @@ class AgentSdkLLMProvider:
                     raise ErroLLM(
                         f"Agent SDK terminou com erro ({msg.subtype}): {msg.errors or msg.result}"
                     )
-                yield Fim(self._modelo, msg.stop_reason, dict(msg.usage or {}), msg.total_cost_usd)
-                return
+                # Não sair do `async for` aqui: fechar o gerador do SDK no meio da iteração gera
+                # "aclose(): asynchronous generator is already running". O ResultMessage é a última
+                # mensagem; o Fim sai depois que o SDK encerra a consulta.
+                fim = Fim(self._modelo, msg.stop_reason, dict(msg.usage or {}), msg.total_cost_usd)
+        if fim is not None:
+            yield fim

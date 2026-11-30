@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
+import Link from "next/link";
 
 import { AvisoLegal } from "@/components/aviso-legal";
 import { ThemeProvider } from "@/components/theme-provider";
@@ -31,7 +32,17 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
             Pular para o conteúdo
           </a>
           <header className="flex items-center justify-between border-b px-4 py-3">
-            <span className="font-semibold">ChatRT</span>
+            <nav aria-label="Principal" className="flex items-center gap-4 text-sm">
+              <Link href="/" className="font-semibold">
+                ChatRT
+              </Link>
+              <Link href="/" className="text-muted-foreground hover:text-foreground">
+                Chat
+              </Link>
+              <Link href="/fontes" className="text-muted-foreground hover:text-foreground">
+                Fontes
+              </Link>
+            </nav>
             <ThemeToggle />
           </header>
           <main id="conteudo" className="flex flex-1 flex-col">
