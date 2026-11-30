@@ -64,6 +64,17 @@
    "dd/mm/aaaa (aaaa-mm-dd)". No compose, `prompts/` é montado só leitura em `/app/prompts`, porque
    fica fora do contexto de build da api. Sem o arquivo, a API sobe, mas `/chat` responde 503.
 7. **O log não guarda conteúdo:** só conversa, mensagem, modelo, latência e contagens.
+8. **Conferência de sustentação** (`app/chat/conferencia.py`), determinística, para o eval do item
+   5. Para cada marcador:
+   - a afirmação é o texto desde o marcador anterior, a quebra de linha ou a célula de tabela;
+   - os fatos verificáveis são números decimais e percentuais, datas e códigos de regra;
+   - os fatos têm de estar no **texto próprio** do trecho citado, nunca no contexto. Datas valem
+     também por extenso ("31/12/2026" = "31 de dezembro de 2026").
+
+   O veredito é `sustenta`, `nao_sustenta` ou `nao_verificavel`. Datas não são conferidas em regra
+   de NT, porque a situação de vigência vem da tabela de vigência e não do texto. Na conferência do
+   critério de aceite (pergunta da CBS), a execução anterior à correção teve 2 citações
+   `nao_sustenta`; a posterior, 6 de 6 `sustenta`.
 
 ## Consequências
 

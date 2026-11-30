@@ -91,6 +91,99 @@ def _trecho(t: TrechoRecuperado) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------------------------
+# dispositivos superiores (caput e ancestrais) como trechos citáveis
+#
+# Um inciso como "II - compor o Fundo…" só faz sentido com o caput ("o IBS será cobrado à alíquota
+# de 0,1%"). Se o caput vier só como contexto do inciso, o modelo lê o fato ali e cita o ID do
+# inciso, cujo texto não o sustenta. Por isso o caput e os ancestrais voltam com ID próprio.
+
+_TIPOS_HIERARQUICOS = ("artigo", "paragrafo", "inciso", "alinea", "item")
+MAX_TEXTO_SUPERIOR = 1500
+
+_SQL_SUPERIORES = """
+    SELECT p.filho, a.id, a.caminho_hierarquico, a.texto, a.vigencia_inicio, a.vigencia_fim,
+           d.identificador, d.versao, d.url_oficial
+    FROM unnest(CAST(:filhos AS bigint[]), CAST(:chaves AS text[])) AS p(filho, chave)
+    JOIN trecho c ON c.id = p.filho
+    JOIN trecho a ON a.documento_id = c.documento_id AND a.chave_dispositivo = p.chave
+    JOIN documento_fonte d ON d.id = a.documento_id
+    WHERE a.busca_padrao AND a.vigencia @> CAST(:data AS date)
+      AND a.tipo_trecho = ANY(CAST(:tipos AS text[]))
+    ORDER BY p.filho, length(p.chave)
+"""
+
+
+def chaves_superiores(chave: str) -> list[str]:
+    """`art343.parunico.inc2` -> [`art343`, `art343.parunico`].
+
+    No texto citado por uma emenda (`art2.cit.art125.par4`), a hierarquia começa no dispositivo
+    citado: o caput do art. 2º da EC ("O ADCT passa a vigorar…") não é superior do art. 125.
+    """
+    base = ""
+    resto = chave
+    if ".cit." in chave:
+        i = chave.index(".cit.") + len(".cit.")
+        base, resto = chave[:i], chave[i:]
+    partes = resto.split(".")
+    return [base + ".".join(partes[:n]) for n in range(1, len(partes))]
+
+
+async def _superiores(
+    s: AsyncSession, itens: list[tuple[int, str, str]], data_ref: date
+) -> tuple[dict[int, list[int]], dict[int, dict[str, Any]]]:
+    """itens = (trecho_id, chave, tipo_trecho). Devolve filho -> [ids superiores] e superiores."""
+    filhos: list[int] = []
+    chaves: list[str] = []
+    for tid, chave, tipo in itens:
+        if tipo in _TIPOS_HIERARQUICOS:
+            for c in chaves_superiores(chave):
+                filhos.append(tid)
+                chaves.append(c)
+    if not filhos:
+        return {}, {}
+    linhas = (
+        await s.execute(
+            text(_SQL_SUPERIORES),
+            {
+                "filhos": filhos,
+                "chaves": chaves,
+                "data": data_ref,
+                "tipos": list(_TIPOS_HIERARQUICOS),
+            },
+        )
+    ).all()
+    por_filho: dict[int, list[int]] = {}
+    superiores: dict[int, dict[str, Any]] = {}
+    for r in linhas:
+        por_filho.setdefault(r.filho, []).append(r.id)
+        superiores[r.id] = {
+            "id": r.id,
+            "norma": r.identificador,
+            "versao": r.versao,
+            "dispositivo": r.caminho_hierarquico,
+            "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
+            "texto": r.texto[:MAX_TEXTO_SUPERIOR],
+            "url_oficial": r.url_oficial,
+        }
+    return por_filho, superiores
+
+
+def _com_superiores(
+    trechos: list[dict[str, Any]],
+    por_filho: dict[int, list[int]],
+    superiores: dict[int, dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Liga cada trecho aos superiores e devolve os superiores que não estão na lista."""
+    presentes = {t["id"] for t in trechos}
+    for t in trechos:
+        ids = por_filho.get(t["id"])
+        if ids:
+            t["superiores"] = ids
+            t.pop("contexto", None)  # o caput agora vem com ID próprio; o contexto induzia o erro
+    return [superiores[i] for i in superiores if i not in presentes]
+
+
+# ---------------------------------------------------------------------------------------------
 # buscar_legislacao
 
 
@@ -110,11 +203,18 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
             norma_texto=ctx.settings.busca_norma_texto,
             escala_tamanho=ctx.settings.busca_escala_tamanho,
         )
+        por_filho, superiores = await _superiores(
+            s, [(t.id, t.chave, t.tipo_trecho) for t in r.trechos], data_ref
+        )
     ctx.recuperados.update(t.id for t in r.trechos)
+    ctx.recuperados.update(superiores)
+    trechos = [_trecho(t) for t in r.trechos]
+    extras = _com_superiores(trechos, por_filho, superiores)
     return _json(
         {
             "data_referencia": data_ref,
-            "trechos": [_trecho(t) for t in r.trechos],
+            "trechos": trechos,
+            **({"dispositivos_superiores": extras} if extras else {}),
             "aviso": None
             if r.trechos
             else "nenhum trecho vigente nessa data responde à consulta; considere abster-se",
@@ -165,7 +265,11 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
             )
         ).all()
         regras = await _regras(s, [r.id for r in linhas if r.tipo_trecho == "regra_validacao"])
+        por_filho, superiores = await _superiores(
+            s, [(r.id, r.chave_dispositivo, r.tipo_trecho) for r in linhas], data_ref
+        )
     ctx.recuperados.update(r.id for r in linhas)
+    ctx.recuperados.update(superiores)
     if not linhas:
         return _json(
             {
@@ -176,23 +280,26 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
                 "historico_versoes",
             }
         )
+    trechos = [
+        {
+            "id": r.id,
+            "norma": r.identificador,
+            "versao": r.versao,
+            "dispositivo": r.caminho_hierarquico,
+            "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
+            "texto": r.texto[:MAX_TEXTO],
+            "url_oficial": r.url_oficial,
+            **({"regra": regras[r.id]} if r.id in regras else {}),
+        }
+        for r in linhas
+    ]
+    extras = _com_superiores(trechos, por_filho, superiores)
     return _json(
         {
             "data_referencia": data_ref,
             "chave": chave,
-            "trechos": [
-                {
-                    "id": r.id,
-                    "norma": r.identificador,
-                    "versao": r.versao,
-                    "dispositivo": r.caminho_hierarquico,
-                    "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
-                    "texto": r.texto[:MAX_TEXTO],
-                    "url_oficial": r.url_oficial,
-                    **({"regra": regras[r.id]} if r.id in regras else {}),
-                }
-                for r in linhas
-            ],
+            "trechos": trechos,
+            **({"dispositivos_superiores": extras} if extras else {}),
         }
     )
 
@@ -483,7 +590,9 @@ DESCRICOES = {
         "Busca trechos da legislação e das NTs (LC 214/2025, LC 227/2026, EC 132/2023, Atos "
         "Conjuntos RFB/CGIBS, NTs da NF-e/NFC-e, tabelas do IT 2025.002) vigentes na data de "
         "referência. Devolve trechos com ID para citar como [[fonte:ID]]; regras de NT vêm com a "
-        "situação por modelo e CRT."
+        "situação por modelo e CRT. Incisos, alíneas e parágrafos vêm ligados (`superiores`) ao "
+        "caput e aos dispositivos acima deles, listados em `dispositivos_superiores` com ID "
+        "próprio: cite o ID do dispositivo cujo texto contém o fato."
     ),
     "obter_dispositivo": (
         "Texto exato de um dispositivo vigente na data: artigo/parágrafo/inciso de uma norma "

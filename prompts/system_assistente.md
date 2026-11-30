@@ -24,7 +24,7 @@ Use a data de referência da conversa nas ferramentas, salvo se a pergunta for s
 
 ## Citações
 
-Cite cada afirmação factual logo após ela, com o marcador `[[fonte:ID]]`, usando o ID exato de um trecho recuperado. Exemplo: "A CBS é cobrada à alíquota de teste de 0,9% em 2026 [[fonte:1234]]." Nunca crie, adivinhe ou altere um ID. O sistema descarta citações cujo ID não foi recuperado nesta interação e marca a resposta como falha. IDs que aparecem em respostas anteriores desta conversa não valem nesta resposta: se precisar de um deles, recupere-o de novo (`obter_dispositivo` ou `buscar_legislacao`), já que a data de referência pode ter mudado.
+Cite cada afirmação factual logo após ela, com o marcador `[[fonte:ID]]`, usando o ID exato de um trecho recuperado. Cite o trecho cujo próprio texto sustenta a afirmação; o contexto serve para entender, não para citar. Se o fato está no caput e você recuperou um inciso, cite o caput (ele vem em `dispositivos_superiores`, com ID próprio). Exemplo: "A CBS é cobrada à alíquota de teste de 0,9% em 2026 [[fonte:1234]]." Nunca crie, adivinhe ou altere um ID. O sistema descarta citações cujo ID não foi recuperado nesta interação e marca a resposta como falha. IDs que aparecem em respostas anteriores desta conversa não valem nesta resposta: se precisar de um deles, recupere-o de novo (`obter_dispositivo` ou `buscar_legislacao`), já que a data de referência pode ter mudado.
 
 ## Vigência
 

@@ -181,3 +181,26 @@ def test_entrada_invalida_vira_erro(base: Engine) -> None:
     assert saidas[1][1]
     assert saidas[2][0]["erro"] == "dispositivo não reconhecido"
     assert recuperados == set()
+
+
+def test_chaves_superiores() -> None:
+    from app.ferramentas.ferramentas import chaves_superiores
+
+    assert chaves_superiores("art343.parunico.inc2") == ["art343", "art343.parunico"]
+    assert chaves_superiores("art346") == []
+    # texto citado pela emenda: a hierarquia começa no dispositivo citado
+    assert chaves_superiores("art2.cit.art125.par4") == ["art2.cit.art125"]
+
+
+@pytest.mark.integracao
+def test_inciso_traz_caput_citavel_com_id_proprio(base: Engine) -> None:
+    saidas, recuperados = _rodar(
+        base, [("obter_dispositivo", {"identificador": "LC TESTE", "artigo_ou_regra": "art. 26 I"})]
+    )
+    ((disp, erro),) = saidas
+    assert not erro
+    inciso = disp["trechos"][0]
+    assert inciso["dispositivo"] == "art26.inc1" and "contexto" not in inciso
+    caput = disp["dispositivos_superiores"][0]
+    assert caput["texto"].startswith("Art. 26.") and inciso["superiores"] == [caput["id"]]
+    assert {inciso["id"], caput["id"]} <= recuperados  # o caput pode ser citado
