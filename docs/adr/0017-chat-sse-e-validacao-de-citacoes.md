@@ -66,15 +66,25 @@
 7. **O log não guarda conteúdo:** só conversa, mensagem, modelo, latência e contagens.
 8. **Conferência de sustentação** (`app/chat/conferencia.py`), determinística, para o eval do item
    5. Para cada marcador:
-   - a afirmação é o texto desde o marcador anterior, a quebra de linha ou a célula de tabela;
-   - os fatos verificáveis são números decimais e percentuais, datas e códigos de regra;
-   - os fatos têm de estar no **texto próprio** do trecho citado, nunca no contexto. Datas valem
-     também por extenso ("31/12/2026" = "31 de dezembro de 2026").
+   - a afirmação é o texto desde o marcador anterior ou o início da linha. Numa linha de tabela,
+     é a linha inteira;
+   - os fatos verificáveis são números decimais e percentuais, datas e códigos de regra. Eles têm
+     de estar no **texto próprio** do trecho citado, nunca no contexto. Datas valem também por
+     extenso ("31/12/2026" = "31 de dezembro de 2026");
+   - **situação de vigência de regra de NT** (decisão do especialista, 29/11/2026): o modelo cita o
+     ID da própria regra em cada frase ou linha da tabela CRT × modelo, porque o painel mostra a
+     situação. A afirmação fica sustentada quando a situação ("definida", "implementação futura",
+     "não aplicável", "incerta", "sem efeitos") e as datas afirmadas batem com `regra_vigencia`
+     para os CRTs e modelos da afirmação, na data de referência. Se a afirmação não disser CRT ou
+     modelo, ela vale para todas as combinações. Uma linha encerrada antes da data não sustenta
+     mais a situação. Nesses trechos, as datas são conferidas contra a vigência, não contra o
+     texto.
 
-   O veredito é `sustenta`, `nao_sustenta` ou `nao_verificavel`. Datas não são conferidas em regra
-   de NT, porque a situação de vigência vem da tabela de vigência e não do texto. Na conferência do
-   critério de aceite (pergunta da CBS), a execução anterior à correção teve 2 citações
-   `nao_sustenta`; a posterior, 6 de 6 `sustenta`.
+   O veredito é `sustenta`, `nao_sustenta` ou `nao_verificavel`. `sem_citacao()` lista as frases
+   com número, data ou código que nenhum marcador cobre, e o eval as conta (decisão do
+   especialista, 29/11/2026). Na conferência do critério de aceite (pergunta da CBS), a execução
+   anterior à correção dos superiores teve 2 citações `nao_sustenta`; a posterior, 6 de 6
+   `sustenta`.
 
 ## Consequências
 

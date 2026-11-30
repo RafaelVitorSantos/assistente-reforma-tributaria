@@ -1,33 +1,74 @@
-"""Conferência de citações: o texto do PRÓPRIO trecho citado contém o fato afirmado?
+"""Conferência de citações: o PRÓPRIO trecho citado sustenta o fato afirmado?
 
 A validação do chat (citacoes.py) garante que o ID foi recuperado no turno. Isso não garante que
 o trecho sustenta a frase: o modelo pode ler o fato no caput e citar o inciso. Esta conferência é
-determinística, usada pelo eval do LLM (item 5 da Fase 2) e pela conferência manual:
+determinística, usada pelo eval do LLM (item 5 da Fase 2) e pela conferência manual (ADR 0017).
 
-1. a afirmação de cada marcador é o texto desde a fronteira anterior (marcador anterior, quebra
-   de linha ou célula de tabela) até o marcador. Um marcador no fim de um item com várias frases
-   responde por todas elas: fato sem citação no mesmo item conta contra o marcador que o fecha;
-2. dela saem os fatos verificáveis: números decimais e percentuais ("0,9%", "0,1"), datas
-   (dd/mm/aaaa) e códigos de regra ("UB56-10");
-3. o veredito por citação: `sustenta` (todos os fatos estão no texto do trecho), `nao_sustenta`
-   (falta algum) ou `nao_verificavel` (a afirmação não tem fato desse tipo).
+1. **Afirmação** de cada marcador: o texto desde o marcador anterior ou o início da linha até o
+   marcador. Numa linha de tabela, a linha inteira (a célula do CRT e a da situação). Um marcador
+   no fim de um item com várias frases responde por todas elas.
+2. **Fatos verificáveis:** números decimais e percentuais ("0,9%"), datas (dd/mm/aaaa) e códigos de
+   regra ("UB56-10"). Eles têm de estar no texto próprio do trecho; datas valem também por
+   extenso.
+3. **Situação de vigência de regra de NT** ("definida desde 05/10/2026", tabela CRT × modelo): o
+   ID citado é o da própria regra, cujo painel mostra a situação. Fica sustentada quando a
+   situação e as datas afirmadas batem com `regra_vigencia` para os CRTs e modelos da afirmação
+   (todos, se ela não disser), na data de referência. Nesses trechos, as datas são conferidas
+   contra a vigência, não contra o texto.
+4. **Veredito:** `sustenta`, `nao_sustenta` (falta algum fato) ou `nao_verificavel` (nenhum fato
+   desses tipos).
 
-Para regra de NT, a situação de vigência ("definida desde 05/10/2026") vem da tabela de vigência,
-não do texto: datas não são conferidas nesses trechos.
+`sem_citacao()` conta as frases com número, data ou código que não estão cobertas por marcador.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+import unicodedata
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import date
 
 _MARCADOR = re.compile(r"\[\[fonte:(\d+)\]\]")
-# quebra de linha ou separador de célula (o marcador anterior já delimita pelo início)
-_FRONTEIRA = re.compile(r"\n|\|")
 _NUMERO = re.compile(r"(?<![\d/])(\d+,\d+)(?!\d)|(?<![\d,/])(\d+)\s*%")
 _DATA = re.compile(r"\b(\d{2}/\d{2}/\d{4})\b")
 _REGRA = re.compile(r"\b([A-Z]{1,3}\d{1,3}[a-z]?-\d{2,3})\b")
+_FRASE = re.compile(r"(?<=[.!?])\s+")
+_SEPARADOR = re.compile(r"[\s|:\-]*")  # linha separadora de tabela Markdown (ou vazia)
+_MESES = [
+    "janeiro",
+    "fevereiro",
+    "março",
+    "abril",
+    "maio",
+    "junho",
+    "julho",
+    "agosto",
+    "setembro",
+    "outubro",
+    "novembro",
+    "dezembro",
+]
+# termos -> situação de regra_vigencia (comparados sem acento e em minúsculas)
+_SITUACOES = {
+    "implementacao futura": "implementacao_futura",
+    "nao aplicavel": "nao_aplicavel",
+    "sem efeitos": "sem_efeitos",
+    "incerta": "incerta",
+    "definida": "definida",
+}
+_CRT = re.compile(r"\bCRTs?\s*((?:[1-4](?:\s*(?:,|e|ou)\s*)?)+)", re.IGNORECASE)
+_DIGITO_CRT = re.compile(r"(?<![\d,/.])[1-4](?![\d,/.%])")
+_MODELO = re.compile(r"\bmodelos?\s*((?:(?:55|65)(?:\s*(?:,|e|ou|/)\s*)?)+)", re.IGNORECASE)
+
+
+@dataclass(frozen=True)
+class LinhaVigencia:
+    crt: int
+    modelo: int
+    situacao: str
+    inicio: date | None
+    fim: date | None
 
 
 @dataclass(frozen=True)
@@ -44,6 +85,12 @@ class Conferencia:
         return "nao_sustenta" if self.ausentes else "sustenta"
 
 
+def _sem_acento(s: str) -> str:
+    return "".join(
+        c for c in unicodedata.normalize("NFD", s.lower()) if unicodedata.category(c) != "Mn"
+    )
+
+
 def fatos_da_afirmacao(afirmacao: str, *, com_datas: bool = True) -> tuple[str, ...]:
     fatos: list[str] = []
     for m in _NUMERO.finditer(afirmacao):
@@ -54,22 +101,6 @@ def fatos_da_afirmacao(afirmacao: str, *, com_datas: bool = True) -> tuple[str, 
     return tuple(dict.fromkeys(fatos))  # sem repetição, na ordem
 
 
-_MESES = [
-    "janeiro",
-    "fevereiro",
-    "março",
-    "abril",
-    "maio",
-    "junho",
-    "julho",
-    "agosto",
-    "setembro",
-    "outubro",
-    "novembro",
-    "dezembro",
-]
-
-
 def _data_presente(fato: str, texto: str) -> bool:
     """dd/mm/aaaa no texto literal ou por extenso ("31 de dezembro de 2026", "1º de março…")."""
     if fato in texto:
@@ -78,10 +109,8 @@ def _data_presente(fato: str, texto: str) -> bool:
     if not 1 <= m <= 12:
         return False
     dia = r"1\s*[º°o]?" if d == 1 else str(d)
-    return (
-        re.search(rf"(?<!\d){dia}\s+de\s+{_MESES[m - 1]}\s+de\s+{a}", texto, re.IGNORECASE)
-        is not None
-    )
+    padrao = rf"(?<!\d){dia}\s+de\s+{_MESES[m - 1]}\s+de\s+{a}"
+    return re.search(padrao, texto, re.IGNORECASE) is not None
 
 
 def _presente(fato: str, texto: str) -> bool:
@@ -92,25 +121,148 @@ def _presente(fato: str, texto: str) -> bool:
     return re.search(rf"(?<![\d,]){re.escape(fato)}(?![\d])", texto) is not None
 
 
+# ---- situação de vigência de regra de NT ----
+
+
+def _situacao_afirmada(afirmacao: str) -> str | None:
+    s = _sem_acento(afirmacao)
+    for termo, situacao in _SITUACOES.items():  # "implementação futura" antes de "definida"
+        if re.search(rf"\b{termo}\b", s):
+            return situacao
+    return None
+
+
+def _crts(afirmacao: str) -> set[int]:
+    m = _CRT.search(afirmacao)
+    if m:
+        return {int(x) for x in re.findall(r"[1-4]", m.group(1))}
+    if "|" in afirmacao:  # linha de tabela: a 1ª célula com CRTs ("3 (regime normal)", "1 e 2")
+        celulas = [c for c in afirmacao.split("|") if c.strip()]
+        if celulas:
+            return {int(x) for x in _DIGITO_CRT.findall(celulas[0])}
+    return set()
+
+
+def _modelos(afirmacao: str) -> set[int]:
+    m = _MODELO.search(afirmacao)
+    if m:
+        return {int(x) for x in re.findall(r"55|65", m.group(1))}
+    s = _sem_acento(afirmacao)
+    achados = set()
+    if re.search(r"\bnfc-e\b", s):
+        achados.add(65)
+    if re.search(r"\bnf-e\b", s):
+        achados.add(55)
+    return achados
+
+
+def _vigente(linha: LinhaVigencia, data_ref: date | None) -> str:
+    """Situação da linha na data: uma linha encerrada antes da data não vale mais."""
+    if data_ref is not None and linha.fim is not None and linha.fim <= data_ref:
+        return "encerrada"
+    return linha.situacao
+
+
+def _conferir_situacao(
+    afirmacao: str, linhas: Sequence[LinhaVigencia], data_ref: date | None
+) -> tuple[list[str], list[str]] | None:
+    """(fatos, ausentes) da situação afirmada; None se a afirmação não fala de situação."""
+    situacao = _situacao_afirmada(afirmacao)
+    if situacao is None:
+        return None
+    crts = _crts(afirmacao) or {x.crt for x in linhas}
+    modelos = _modelos(afirmacao) or {x.modelo for x in linhas}
+    alvo = [x for x in linhas if x.crt in crts and x.modelo in modelos]
+    rotulo = f"situação {situacao} (CRT {sorted(crts)}, modelo {sorted(modelos)})"
+    fatos, ausentes = [rotulo], []
+    divergentes = [x for x in alvo if _vigente(x, data_ref) != situacao]
+    if not alvo or divergentes:
+        ausentes.append(
+            rotulo
+            + "".join(f"; CRT {x.crt}/{x.modelo}: {_vigente(x, data_ref)}" for x in divergentes)
+        )
+    datas_vigencia = {d for x in alvo for d in (x.inicio, x.fim) if d}
+    for d in _DATA.findall(afirmacao):
+        fatos.append(d)
+        dia, mes, ano = (int(p) for p in d.split("/"))
+        if date(ano, mes, dia) not in datas_vigencia:
+            ausentes.append(d)
+    return fatos, ausentes
+
+
+# ---- conferência por marcador ----
+
+
 def conferir(
     resposta: str,
     textos: Mapping[int, str],
-    regras_nt: set[int] | None = None,
+    vigencias: Mapping[int, Sequence[LinhaVigencia]] | None = None,
+    data_referencia: date | None = None,
 ) -> list[Conferencia]:
-    """`textos`: texto próprio de cada trecho citado (sem contexto). Uma por marcador."""
-    regras_nt = regras_nt or set()
+    """Uma conferência por marcador.
+
+    `textos`: texto próprio de cada trecho citado (sem contexto). `vigencias`: linhas de
+    `regra_vigencia` dos trechos que são regra de NT.
+    """
+    vigencias = vigencias or {}
     resultado: list[Conferencia] = []
     inicio = 0
     for m in _MARCADOR.finditer(resposta):
         trecho = resposta[inicio : m.start()]
-        partes = _FRONTEIRA.split(trecho)
-        afirmacao = (partes[-1] if partes else trecho).strip(" \t.;:,")
+        afirmacao = trecho.split("\n")[-1].strip(" \t.;:,|")
         if not afirmacao and resultado:  # marcadores seguidos: mesma afirmação
             afirmacao = resultado[-1].afirmacao
         tid = int(m.group(1))
-        fatos = fatos_da_afirmacao(afirmacao, com_datas=tid not in regras_nt)
         texto = textos.get(tid, "")
-        ausentes = tuple(f for f in fatos if not _presente(f, texto))
-        resultado.append(Conferencia(tid, afirmacao, fatos, ausentes))
+        if tid in vigencias:
+            fatos = list(fatos_da_afirmacao(afirmacao, com_datas=False))
+            ausentes = [f for f in fatos if not _presente(f, texto)]
+            sit = _conferir_situacao(afirmacao, vigencias[tid], data_referencia)
+            if sit is not None:
+                fatos += sit[0]
+                ausentes += sit[1]
+        else:
+            fatos = list(fatos_da_afirmacao(afirmacao))
+            ausentes = [f for f in fatos if not _presente(f, texto)]
+        resultado.append(Conferencia(tid, afirmacao, tuple(fatos), tuple(ausentes)))
         inicio = m.end()
     return resultado
+
+
+def sem_citacao(resposta: str) -> list[str]:
+    """Frases com número, data ou código de regra que nenhum marcador cobre.
+
+    Um marcador cobre o texto da linha até ele; o que vem depois do último marcador da linha (ou a
+    linha inteira, se não tiver marcador) está descoberto. Blocos de código, cabeçalhos e
+    separadores de tabela são ignorados.
+    """
+    frases: list[str] = []
+    em_codigo = False
+    linhas = resposta.splitlines()
+    for i, linha in enumerate(linhas):
+        if linha.strip().startswith("```"):
+            em_codigo = not em_codigo
+            continue
+        if em_codigo or _SEPARADOR.fullmatch(linha):
+            continue
+        if i + 1 < len(linhas) and "-" in linhas[i + 1] and _SEPARADOR.fullmatch(linhas[i + 1]):
+            continue  # cabeçalho de tabela: rótulo de coluna, não afirmação
+
+        marcadores = list(_MARCADOR.finditer(linha))
+        descoberto = linha[marcadores[-1].end() :] if marcadores else linha
+        for frase in _FRASE.split(descoberto):
+            frase = frase.strip(" \t|")
+            if frase and fatos_da_afirmacao(frase):
+                frases.append(frase)
+    return frases
+
+
+# SQL para montar as entradas a partir da base (eval e conferência manual)
+SQL_TEXTOS = """
+    SELECT id, texto FROM trecho WHERE id = ANY(CAST(:ids AS bigint[]))
+"""
+SQL_VIGENCIAS = """
+    SELECT r.trecho_id, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.vigencia_fim
+    FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
+    WHERE r.trecho_id = ANY(CAST(:ids AS bigint[]))
+"""
