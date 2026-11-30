@@ -3,6 +3,8 @@
 import { criarLeitorSse } from "@/lib/sse";
 
 export type MetaCitacao = {
+  /** "documento" quando a citação é [[doc:ID]] (metadados); ausente/"trecho" para [[fonte:ID]] */
+  tipo_citacao?: "trecho" | "documento";
   id: number;
   norma: string;
   versao: string;
@@ -14,7 +16,14 @@ export type MetaCitacao = {
   vigencia_inicio: string | null;
   vigencia_fim: string | null;
   url_oficial: string;
+  data_norma?: string | null;
+  data_publicacao?: string | null;
 };
+
+/** Chave do chip: IDs de trecho e de documento podem coincidir. */
+export function chaveDaMeta(m: MetaCitacao): string {
+  return `${m.tipo_citacao === "documento" ? "doc" : "fonte"}:${m.id}`;
+}
 
 export type EventoChat =
   | {

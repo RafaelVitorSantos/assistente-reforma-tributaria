@@ -153,3 +153,23 @@ def test_aviso_com_data_abreviada_e_modelo_negado() -> None:
         HOJE,
     )
     assert c.veredito == "sustenta"
+
+
+def test_citacao_de_documento_e_data_derivada() -> None:
+    from app.chat.conferencia import MetaDocumento
+
+    doc = MetaDocumento("NT 2026.008 1.01", frozenset({date(2026, 10, 30), date(2026, 12, 14)}))
+    resposta = (
+        "A v1.01 foi publicada em 30/10/2026 [[doc:3]].\n"
+        "A produção foi adiada para 14/12/2026 [[doc:3]].\n"
+        "Até 13/12/2026, véspera do adiamento, a regra não vale [[doc:3]].\n"
+        "Até 13/12/2026 a SEFAZ não rejeita [[fonte:1]]."
+    )
+    c = conferir(resposta, {1: "Aviso: produção postergada para 14-DEZ"}, documentos={3: doc})
+    assert [(x.tipo, x.veredito) for x in c] == [
+        ("doc", "sustenta"),
+        ("doc", "sustenta"),
+        ("doc", "nao_sustenta"),  # data derivada não sustenta
+        ("fonte", "nao_sustenta"),
+    ]
+    assert c[2].ausentes == ("13/12/2026",)

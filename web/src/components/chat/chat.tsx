@@ -4,10 +4,12 @@ import { CircleExclamationPoint, LoaderCircle, SendHorizontal, Square } from "lu
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { PainelDocumento } from "@/components/chat/painel-documento";
 import { PainelFonte } from "@/components/chat/painel-fonte";
 import { Resposta } from "@/components/chat/resposta";
 import { Button } from "@/components/ui/button";
-import { enviarPergunta, type EventoChat, type MetaCitacao } from "@/lib/chat";
+import { chaveDaMeta, enviarPergunta, type EventoChat, type MetaCitacao } from "@/lib/chat";
+import type { RefCitacao } from "@/lib/citacoes";
 import { dataBr, hojeBrasilia } from "@/lib/formatos";
 
 type Ferramenta = { nome: string; entrada: Record<string, unknown> | null; concluida: boolean; erro: boolean };
@@ -17,7 +19,7 @@ export type MensagemUI = {
   papel: "user" | "assistant";
   texto: string;
   dataReferencia: string;
-  citacoes: Record<number, MetaCitacao>;
+  citacoes: Record<string, MetaCitacao>;
   ferramentas: Ferramenta[];
   removidas: number;
   estado: "gerando" | "pronta" | "erro" | "interrompida" | "recusada";
@@ -63,7 +65,7 @@ export function aplicarEvento(m: MensagemUI, e: EventoChat): MensagemUI {
     case "texto":
       return { ...m, texto: m.texto + e.texto };
     case "citacao":
-      return { ...m, citacoes: { ...m.citacoes, [e.trecho.id]: e.trecho } };
+      return { ...m, citacoes: { ...m.citacoes, [chaveDaMeta(e.trecho)]: e.trecho } };
     case "citacao_removida":
       return { ...m, removidas: m.removidas + 1 };
     case "ferramenta":
@@ -96,7 +98,7 @@ export function Chat() {
   const [mensagens, setMensagens] = useState<MensagemUI[]>([]);
   const [conversaId, setConversaId] = useState<string | null>(null);
   const [pergunta, setPergunta] = useState("");
-  const [fonteAberta, setFonteAberta] = useState<{ id: number; data: string } | null>(null);
+  const [fonteAberta, setFonteAberta] = useState<(RefCitacao & { data: string }) | null>(null);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const controle = useRef<AbortController | null>(null);
   const fimDaLista = useRef<HTMLDivElement | null>(null);
@@ -117,7 +119,7 @@ export function Chat() {
             papel: m.papel,
             texto: m.conteudo,
             dataReferencia: m.data_referencia,
-            citacoes: Object.fromEntries(m.citacoes.map((x) => [x.id, x])),
+            citacoes: Object.fromEntries(m.citacoes.map((x) => [chaveDaMeta(x), x])),
             ferramentas: [],
             removidas: 0,
             estado: "pronta",
@@ -268,7 +270,7 @@ export function Chat() {
                   <Resposta
                     texto={m.texto}
                     citacoes={m.citacoes}
-                    aoAbrirFonte={(id) => setFonteAberta({ id, data: m.dataReferencia })}
+                    aoAbrirFonte={(ref) => setFonteAberta({ ...ref, data: m.dataReferencia })}
                   />
                 ) : (
                   m.estado === "gerando" && (
@@ -337,9 +339,12 @@ export function Chat() {
         </form>
       </div>
 
-      {fonteAberta && (
+      {fonteAberta?.tipo === "doc" && (
+        <PainelDocumento key={fonteAberta.chave} documentoId={fonteAberta.id} aoFechar={() => setFonteAberta(null)} />
+      )}
+      {fonteAberta?.tipo === "fonte" && (
         <PainelFonte
-          key={`${fonteAberta.id}-${fonteAberta.data}`}
+          key={`${fonteAberta.chave}-${fonteAberta.data}`}
           trechoId={fonteAberta.id}
           dataReferencia={fonteAberta.data}
           aoFechar={() => setFonteAberta(null)}

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { enviarPergunta, type EventoChat } from "./chat";
-import { idDaCitacao, marcarCitacoes, ordemDasCitacoes, rotuloCitacao } from "./citacoes";
+import { marcarCitacoes, ordemDasCitacoes, refDaCitacao, rotuloCitacao } from "./citacoes";
 import { diffPalavras } from "./diff";
 import { dataBr, hojeBrasilia, vigenciaBr } from "./formatos";
 import { criarLeitorSse } from "./sse";
@@ -62,9 +62,15 @@ describe("citações", () => {
   it("vira link interno, numera pela 1ª aparição e gera rótulo curto", () => {
     const texto = "A [[fonte:7]] e B [[fonte:3]] e de novo [[fonte:7]].";
     expect(marcarCitacoes(texto)).toBe("A [7](#fonte-7) e B [3](#fonte-3) e de novo [7](#fonte-7).");
-    expect(ordemDasCitacoes(texto)).toEqual([7, 3]);
-    expect(idDaCitacao("#fonte-7")).toBe(7);
-    expect(idDaCitacao("https://x")).toBeNull();
+    expect(ordemDasCitacoes(texto)).toEqual(["fonte:7", "fonte:3"]);
+    expect(refDaCitacao("#fonte-7")).toEqual({ tipo: "fonte", id: 7, chave: "fonte:7" });
+    expect(refDaCitacao("https://x")).toBeNull();
+    // [[doc:ID]]: metadados do documento; a chave não colide com o trecho de mesmo número
+    expect(marcarCitacoes("publicada em 14/01 [[doc:7]]")).toBe("publicada em 14/01 [7](#doc-7)");
+    expect(ordemDasCitacoes("[[fonte:7]] [[doc:7]]")).toEqual(["fonte:7", "doc:7"]);
+    expect(rotuloCitacao({ norma: "LC 227/2026", caminho: "x", tipo_citacao: "documento" })).toBe(
+      "dados · LC 227/2026",
+    );
     expect(rotuloCitacao({ norma: "LC 214/2025", caminho: "art. 343 > parágrafo único > inciso II" })).toBe(
       "inciso II · LC 214/2025",
     );

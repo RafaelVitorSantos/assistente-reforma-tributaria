@@ -131,7 +131,9 @@ def test_ferramenta_devolve_data_da_norma_e_esconde_versao_de_coleta(base: Engin
         return dict(json.loads(saida))
 
     r = _rodar(base, f)
-    assert r["normas"]["LC 227/2026"] == {
+    norma = r["normas"]["LC 227/2026"]
+    assert isinstance(norma.pop("documento_id"), int)  # citável como [[doc:ID]]
+    assert norma == {
         "data_da_norma": "2026-01-13",
         "publicacao": "2026-01-14",
         "vigencia_desde": "2026-01-14",

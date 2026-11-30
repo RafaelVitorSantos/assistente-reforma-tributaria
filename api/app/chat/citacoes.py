@@ -1,12 +1,17 @@
-"""Validação de citações `[[fonte:ID]]` no streaming (PROMPT.md, regras de segurança).
+"""Validação de citações no streaming (PROMPT.md, regras de segurança; ADR 0017 e 0021).
+
+Dois marcadores:
+- `[[fonte:ID]]`: um trecho (o texto sustenta a afirmação);
+- `[[doc:ID]]`: um documento, para dados de metadados (data da norma, publicação, início da
+  vigência de uma versão), que não estão no texto de nenhum trecho.
 
 O texto do modelo chega em pedaços; um marcador pode vir partido ("[[fon" + "te:12]]"). O filtro
 segura só o sufixo que ainda pode virar marcador e, quando o marcador fecha, decide na hora:
 
-- ID recuperado nesta interação (`validar(id)` verdadeiro naquele instante) -> o marcador segue
-  normalizado (`[[fonte:ID]]`), e a UI o transforma em chip;
-- qualquer outro caso (ID não recuperado, inexistente ou não numérico) -> o marcador sai do texto e
-  a citação fica registrada como inválida (falha grave no eval).
+- ID devolvido por ferramenta nesta interação (trecho em `validar`, documento em `validar_doc`,
+  verdadeiro naquele instante) -> o marcador segue normalizado e a UI o transforma em chip;
+- qualquer outro caso (não devolvido, inexistente ou não numérico) -> o marcador sai do texto e a
+  citação fica registrada como inválida (falha grave no eval).
 
 Validar no instante da emissão, e não no fim da resposta, impede que um ID citado antes de ser
 recuperado passe por coincidência.
@@ -20,24 +25,44 @@ from dataclasses import dataclass, field
 
 MAX_MARCADOR = 200
 # Tolerante a espaços e a vários IDs no mesmo marcador ("[[fonte: 12, 13]]").
-_RX_MARCADOR = re.compile(r"\[\[\s*fonte\s*:([^\[\]]{0,200})\]\]", re.IGNORECASE)
-# Prefixo que ainda pode virar marcador: "[", "[[", "[[ fo", "[[fonte:12", "[[fonte:12]".
+_RX_MARCADOR = re.compile(r"\[\[\s*(fonte|doc)\s*:([^\[\]]{0,200})\]\]", re.IGNORECASE)
+# Prefixo que ainda pode virar marcador: "[", "[[", "[[ fo", "[[fonte:12", "[[do", "[[doc:3]".
 _RX_PARCIAL = re.compile(
-    r"\[(?:\[\s*(?:f(?:o(?:n(?:t(?:e\s*(?::[^\[\]]*\]?)?)?)?)?)?)?)?", re.IGNORECASE
+    r"\[(?:\[\s*(?:f(?:o(?:n(?:t(?:e\s*(?::[^\[\]]*\]?)?)?)?)?)?"
+    r"|d(?:o(?:c\s*(?::[^\[\]]*\]?)?)?)?)?)?",
+    re.IGNORECASE,
 )
+_RX_ABERTO = re.compile(r"\[\[\s*(fonte|doc)\s*:", re.IGNORECASE)
 _RX_SEPARADOR = re.compile(r"[\s,;]+")
 
 
 @dataclass(frozen=True)
 class CitacaoAvaliada:
-    marcador: str  # normalizado: "fonte:<conteúdo>"
-    trecho_id: int | None  # None quando o conteúdo não é um ID numérico
+    marcador: str  # normalizado: "fonte:<conteúdo>" ou "doc:<conteúdo>"
+    id: int | None  # None quando o conteúdo não é um ID numérico
     valida: bool
+
+    @property
+    def tipo(self) -> str:
+        return self.marcador.split(":", 1)[0]
+
+    @property
+    def trecho_id(self) -> int | None:
+        return self.id if self.tipo == "fonte" else None
+
+    @property
+    def documento_id(self) -> int | None:
+        return self.id if self.tipo == "doc" else None
+
+
+def _nunca(_id: int) -> bool:
+    return False
 
 
 @dataclass
 class FiltroCitacoes:
-    validar: Callable[[int], bool]
+    validar: Callable[[int], bool]  # trecho devolvido nesta interação?
+    validar_doc: Callable[[int], bool] = _nunca  # documento devolvido nesta interação?
     _buffer: str = ""
     avaliadas: dict[str, CitacaoAvaliada] = field(default_factory=dict)  # por marcador, em ordem
     invalidas: int = 0  # ocorrências removidas do texto (conta repetições)
@@ -71,15 +96,16 @@ class FiltroCitacoes:
             resto = buf[i:]
             m = _RX_MARCADOR.match(resto)
             if m:
-                saida.append(self._resolver(m.group(1), novas))
+                saida.append(self._resolver(m.group(1).lower(), m.group(2), novas))
                 buf = resto[m.end() :]
                 continue
             if not final and len(resto) <= MAX_MARCADOR and _RX_PARCIAL.fullmatch(resto):
                 buf = resto  # pode virar marcador: espera o próximo pedaço
                 break
-            if final and re.match(r"\[\[\s*fonte\s*:", resto, re.IGNORECASE):
+            if final and (a := _RX_ABERTO.match(resto)):
                 # marcador aberto e nunca fechado: não vira texto que pareça citação
-                self._registrar("fonte:" + resto.split(":", 1)[1].strip(), None, False)
+                tipo = a.group(1).lower()
+                self._registrar(f"{tipo}:" + resto.split(":", 1)[1].strip(), None, False)
                 buf = ""
                 break
             saida.append("[")
@@ -87,36 +113,36 @@ class FiltroCitacoes:
         self._buffer = buf
         return "".join(saida), novas
 
-    def _resolver(self, conteudo: str, novas: list[CitacaoAvaliada]) -> str:
+    def _resolver(self, tipo: str, conteudo: str, novas: list[CitacaoAvaliada]) -> str:
         partes = [p for p in _RX_SEPARADOR.split(conteudo.strip()) if p]
         if not partes:
-            self._registrar("fonte:", None, False)
+            self._registrar(f"{tipo}:", None, False)
             return ""
+        validar = self.validar if tipo == "fonte" else self.validar_doc
         texto = []
         for p in partes:
-            tid = int(p) if p.isdigit() else None
-            valida = tid is not None and self.validar(tid)
-            nova = self._registrar(f"fonte:{p}", tid, valida)
+            ident = int(p) if p.isdigit() else None
+            valida = ident is not None and validar(ident)
+            marcador = f"{tipo}:{p}"
+            nova = self._registrar(marcador, ident, valida)
             if valida:
-                texto.append(f"[[fonte:{tid}]]")
+                texto.append(f"[[{tipo}:{ident}]]")
                 if nova:
-                    novas.append(self.avaliadas[f"fonte:{p}"])
+                    novas.append(self.avaliadas[marcador])
         return "".join(texto)
 
-    def _registrar(self, marcador: str, tid: int | None, valida: bool) -> bool:
+    def _registrar(self, marcador: str, ident: int | None, valida: bool) -> bool:
         """Registra a ocorrência; devolve True se o marcador é novo e válido.
 
         O mesmo marcador pode aparecer mais de uma vez; se alguma ocorrência for inválida, a
         citação fica inválida (a falha prevalece na auditoria).
         """
-        if not marcador.startswith("fonte:"):
-            marcador = f"fonte:{marcador}"
         if not valida:
             self.invalidas += 1
         anterior = self.avaliadas.get(marcador)
         if anterior is None:
-            self.avaliadas[marcador] = CitacaoAvaliada(marcador, tid, valida)
+            self.avaliadas[marcador] = CitacaoAvaliada(marcador, ident, valida)
             return valida
         if anterior.valida and not valida:
-            self.avaliadas[marcador] = CitacaoAvaliada(marcador, tid, False)
+            self.avaliadas[marcador] = CitacaoAvaliada(marcador, ident, False)
         return False

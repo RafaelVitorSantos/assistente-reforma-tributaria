@@ -144,3 +144,15 @@ def test_painel_do_trecho(base: dict[str, int], cliente: TestClient) -> None:
     assert [h["versao"] for h in lei["historico"]] == ["coleta-2"]  # só a versão ativa da lei
     assert "regra" not in lei
     assert cliente.get("/trechos/999999").status_code == 404
+
+
+@pytest.mark.integracao
+def test_documento_citado(base: dict[str, int], cliente: TestClient) -> None:
+    d = cliente.get(f"/documentos/{base['v2']}").json()
+    assert (d["identificador"], d["versao"], d["data_publicacao"]) == (
+        "NT TESTE",
+        "1.10",
+        "2026-06-01",
+    )
+    assert [(v["versao"], v["atual"]) for v in d["versoes"]] == [("1.00", False), ("1.10", True)]
+    assert cliente.get("/documentos/999999").status_code == 404

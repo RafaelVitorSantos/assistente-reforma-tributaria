@@ -177,14 +177,21 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
         citacoes = (
             await s.execute(
                 text("""
-                SELECT ci.mensagem_id, t.id, d.identificador AS norma, d.versao,
-                       t.caminho_hierarquico AS caminho, t.vigencia_inicio, t.vigencia_fim,
-                       d.url_oficial
+                SELECT ci.mensagem_id, 'trecho' AS tipo_citacao, t.id, d.identificador AS norma,
+                       d.versao, t.caminho_hierarquico AS caminho, t.vigencia_inicio,
+                       t.vigencia_fim, d.url_oficial, ci.id AS ordem
                 FROM citacao ci JOIN mensagem m ON m.id = ci.mensagem_id
                 JOIN trecho t ON t.id = ci.trecho_id
                 JOIN documento_fonte d ON d.id = t.documento_id
                 WHERE m.conversa_id = :c AND ci.valida
-                ORDER BY ci.id
+                UNION ALL
+                SELECT ci.mensagem_id, 'documento', d.id, d.identificador, d.versao,
+                       'dados do documento', d.vigencia_inicio, d.vigencia_fim, d.url_oficial,
+                       ci.id
+                FROM citacao ci JOIN mensagem m ON m.id = ci.mensagem_id
+                JOIN documento_fonte d ON d.id = ci.documento_id
+                WHERE m.conversa_id = :c AND ci.valida AND ci.trecho_id IS NULL
+                ORDER BY ordem
                 """),
                 {"c": conversa_id},
             )
@@ -193,6 +200,7 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
     for r in citacoes:
         por_msg.setdefault(r.mensagem_id, []).append(
             {
+                "tipo_citacao": r.tipo_citacao,
                 "id": r.id,
                 "norma": r.norma,
                 "versao": r.versao,

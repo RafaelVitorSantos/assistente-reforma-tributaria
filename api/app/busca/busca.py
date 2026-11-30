@@ -96,7 +96,8 @@ _SQL_VISAO_GERAL = """
 _SQL_DETALHES = """
     SELECT t.id, t.chave_dispositivo, t.caminho_hierarquico, t.tipo_trecho, t.texto, t.contexto,
            t.vigencia_inicio, t.vigencia_fim, t.metadados AS meta_trecho,
-           d.identificador, d.tipo AS tipo_documento, d.versao, d.url_oficial, d.titulo
+           d.identificador, d.tipo AS tipo_documento, d.versao, d.url_oficial, d.titulo,
+           d.id AS documento_id
     FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
     WHERE t.id = ANY(CAST(:ids AS bigint[]))
 """
@@ -130,6 +131,7 @@ class TrechoRecuperado:
     score: float
     canais: dict[str, int] = field(default_factory=dict)  # canal -> posição (1 = primeiro)
     regra: dict[str, Any] | None = None  # regra de NT: situação por CRT x modelo, alertas
+    documento_id: int | None = None  # citável como [[doc:ID]] (metadados; ADR 0021)
 
 
 @dataclass
@@ -286,6 +288,7 @@ def _montar(r: dict[str, Any], score: float, canais: dict[str, int]) -> TrechoRe
         url_oficial=r["url_oficial"],
         score=score,
         canais=canais,
+        documento_id=r.get("documento_id"),
     )
 
 

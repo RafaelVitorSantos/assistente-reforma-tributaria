@@ -43,7 +43,7 @@ def _limite(tipo_trecho: str) -> int:
 
 
 _SQL_NORMAS = """
-    SELECT DISTINCT ON (identificador) identificador, tipo, data_norma, data_publicacao,
+    SELECT DISTINCT ON (identificador) id, identificador, tipo, data_norma, data_publicacao,
            vigencia_inicio
     FROM documento_fonte
     WHERE identificador = ANY(CAST(:ids AS text[])) AND NOT somente_metadados
@@ -52,7 +52,7 @@ _SQL_NORMAS = """
 
 
 _SQL_AVISOS = """
-    SELECT t.id, t.texto, d.data_publicacao, d.titulo, d.url_oficial
+    SELECT t.id, t.texto, d.data_publicacao, d.titulo, d.url_oficial, d.id AS documento_id
     FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
     WHERE t.id = ANY(CAST(:ids AS bigint[]))
     ORDER BY d.data_publicacao
@@ -66,6 +66,7 @@ async def _avisos(s: AsyncSession, ids: set[int]) -> list[dict[str, Any]]:
     return [
         {
             "id": r.id,
+            "documento_id": r.documento_id,
             "data": r.data_publicacao,
             "titulo": r.titulo,
             "texto": r.texto[:1500],
@@ -81,6 +82,7 @@ async def _normas(s: AsyncSession, identificadores: set[str]) -> dict[str, dict[
         return {}
     return {
         r.identificador: {
+            "documento_id": r.id,
             "data_da_norma": r.data_norma,
             "publicacao": r.data_publicacao,
             "vigencia_desde": r.vigencia_inicio,
@@ -101,6 +103,7 @@ class ContextoFerramentas:
     data_referencia: date  # padrão quando o modelo não informar
     reranker: Reranker | None = None
     recuperados: set[int] = field(default_factory=set)  # trechos devolvidos nesta interação
+    documentos: set[int] = field(default_factory=set)  # documentos devolvidos ([[doc:ID]])
 
 
 def _data(entrada: dict[str, Any], ctx: ContextoFerramentas) -> date:
@@ -135,6 +138,7 @@ def _trecho(t: TrechoRecuperado) -> dict[str, Any]:
     d: dict[str, Any] = {
         "id": t.id,
         "norma": t.norma,
+        **({"documento_id": t.documento_id} if t.documento_id else {}),
         **_versao(t.tipo_documento, t.versao),
         "dispositivo": t.caminho,
         "vigencia": {"inicio": t.vigencia_inicio, "fim": t.vigencia_fim},
@@ -282,6 +286,9 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
     ctx.recuperados.update(t.id for t in r.trechos)
     ctx.recuperados.update(superiores)
     ctx.recuperados.update(a["id"] for a in avisos)  # aviso: citável ao lado da regra
+    ctx.documentos.update(t.documento_id for t in r.trechos if t.documento_id)
+    ctx.documentos.update(n["documento_id"] for n in normas.values())
+    ctx.documentos.update(a["documento_id"] for a in avisos)
     trechos = [_trecho(t) for t in r.trechos]
     extras = _com_superiores(trechos, por_filho, superiores)
     return _json(
@@ -303,7 +310,8 @@ async def _buscar_legislacao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
 
 _SQL_DISPOSITIVO = """
     SELECT t.id, t.chave_dispositivo, t.caminho_hierarquico, t.texto, t.contexto, t.vigencia_inicio,
-           t.vigencia_fim, t.tipo_trecho, d.identificador, d.versao, d.url_oficial, d.tipo
+           t.vigencia_fim, t.tipo_trecho, d.identificador, d.versao, d.url_oficial, d.tipo,
+           d.id AS documento_id
     FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
     WHERE d.identificador = :i
       AND (d.tipo = 'nt' OR d.status = 'ativo')
@@ -349,6 +357,9 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
     ctx.recuperados.update(r.id for r in linhas)
     ctx.recuperados.update(superiores)
     ctx.recuperados.update(a["id"] for a in avisos)
+    ctx.documentos.update(r.documento_id for r in linhas)
+    ctx.documentos.update(n["documento_id"] for n in normas.values())
+    ctx.documentos.update(a["documento_id"] for a in avisos)
     if not linhas:
         return _json(
             {
@@ -363,6 +374,7 @@ async def _obter_dispositivo(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
         {
             "id": r.id,
             "norma": r.identificador,
+            "documento_id": r.documento_id,
             **_versao(r.tipo, r.versao),
             "dispositivo": r.caminho_hierarquico,
             "vigencia": {"inicio": r.vigencia_inicio, "fim": r.vigencia_fim},
@@ -481,19 +493,24 @@ async def _historico_versoes(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
     if not docs:
         return _json({"erro": f"identificador não está na base: {entrada['identificador']}"})
     if docs[0].tipo not in _VERSAO_PUBLICA:
+        ativo = next((d for d in docs if d.status == "ativo"), docs[-1])
+        ctx.documentos.add(ativo.id)
         return _json(
             {
                 "identificador": entrada["identificador"],
+                "documento_id": ativo.id,
                 "nota": "texto compilado: as versões internas são coletas do texto oficial; a "
                 "história do dispositivo está nas redações, com a vigência de cada uma",
                 **({"dispositivo": {"chave": chave, "redacoes": dispositivo}} if chave else {}),
             }
         )
+    ctx.documentos.update(d.id for d in docs)
     return _json(
         {
             "identificador": entrada["identificador"],
             "versoes": [
                 {
+                    "documento_id": d.id,
                     "versao": d.versao,
                     "publicacao": d.data_publicacao,
                     "inicio": d.vigencia_inicio,

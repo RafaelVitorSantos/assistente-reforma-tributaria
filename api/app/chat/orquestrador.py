@@ -219,7 +219,9 @@ class ServicoChat:
         yield Inicio(conversa_id, mensagem_usuario_id, data_referencia)
         inicio = time.perf_counter()
         ctx = ContextoFerramentas(self._sm, self._embeddings, self._settings, data_referencia)
-        filtro = FiltroCitacoes(lambda tid: tid in ctx.recuperados)
+        filtro = FiltroCitacoes(
+            lambda tid: tid in ctx.recuperados, lambda did: did in ctx.documentos
+        )
         est = _Estado()
         situacao: dict[str, Any] = {}
         try:
@@ -298,6 +300,9 @@ class ServicoChat:
         if novas:
             for t in await self._trechos([c.trecho_id for c in novas if c.trecho_id is not None]):
                 yield Citacao(t)
+            docs = [c.documento_id for c in novas if c.documento_id is not None]
+            for d in await self._documentos(docs):
+                yield Citacao(d)
         for m in filtro.removidas_novas():
             yield CitacaoRemovida(m)
         if liberado:
@@ -339,6 +344,15 @@ class ServicoChat:
             for i in ids
             if (r := por_id.get(i)) is not None
         ]
+
+    async def _documentos(self, ids: list[int]) -> list[dict[str, Any]]:
+        """Metadados do chip de `[[doc:ID]]`: a citação é do documento, não de um trecho."""
+        if not ids:
+            return []
+        async with self._sm() as s:
+            linhas = (await s.execute(text(SQL_DOCUMENTO_CHIP), {"ids": ids})).all()
+        por_id = {r.id: r for r in linhas}
+        return [meta_documento(r) for i in ids if (r := por_id.get(i)) is not None]
 
     async def _persistir(
         self,
@@ -383,21 +397,67 @@ class ServicoChat:
                         )
                     ).scalars()
                 )
+                dids = [
+                    c.documento_id for c in filtro.avaliadas.values() if c.documento_id is not None
+                ]
+                docs_existentes = set(
+                    (
+                        await s.execute(
+                            text(
+                                "SELECT id FROM documento_fonte"
+                                " WHERE id = ANY(CAST(:i AS bigint[]))"
+                            ),
+                            {"i": dids},
+                        )
+                    ).scalars()
+                )
                 await s.execute(
-                    text("""INSERT INTO citacao (mensagem_id, marcador, trecho_id, valida)
-                            VALUES (:m, :k, :t, :v)"""),
+                    text("""INSERT INTO citacao (mensagem_id, marcador, trecho_id, documento_id,
+                                valida)
+                            VALUES (:m, :k, :t, :d, :v)"""),
                     [
                         {
                             "m": mid,
                             "k": c.marcador[:200],
                             # ID inválido que existe na base fica registrado (auditoria)
                             "t": c.trecho_id if c.trecho_id in existentes else None,
+                            "d": c.documento_id if c.documento_id in docs_existentes else None,
                             "v": c.valida,
                         }
                         for c in filtro.avaliadas.values()
                     ],
                 )
         return mid
+
+
+SQL_DOCUMENTO_CHIP = """
+    SELECT id, tipo, identificador, versao, titulo, orgao, url_oficial, data_norma,
+           data_publicacao, vigencia_inicio, vigencia_fim, status
+    FROM documento_fonte WHERE id = ANY(CAST(:ids AS bigint[]))
+"""
+
+
+def _iso(d: date | None) -> str | None:
+    return d.isoformat() if d else None
+
+
+def meta_documento(r: Any) -> dict[str, Any]:
+    """Chip de documento: `tipo_citacao = "documento"`, com as datas que ele sustenta."""
+    return {
+        "tipo_citacao": "documento",
+        "id": r.id,
+        "norma": r.identificador,
+        "tipo_documento": r.tipo,
+        "versao": r.versao,
+        "caminho": "dados do documento",
+        "titulo": r.titulo,
+        "orgao": r.orgao,
+        "data_norma": _iso(r.data_norma),
+        "data_publicacao": _iso(r.data_publicacao),
+        "vigencia_inicio": _iso(r.vigencia_inicio),
+        "vigencia_fim": _iso(r.vigencia_fim),
+        "url_oficial": r.url_oficial,
+    }
 
 
 def _anotar_ordem(est: _Estado, recuperados: set[int]) -> None:

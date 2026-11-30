@@ -28,8 +28,9 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
+from typing import Any
 
-_MARCADOR = re.compile(r"\[\[fonte:(\d+)\]\]")
+_MARCADOR = re.compile(r"\[\[(fonte|doc):(\d+)\]\]")
 _NUMERO = re.compile(r"(?<![\d/])(\d+,\d+)(?!\d)|(?<![\d,/])(\d+)\s*%")
 _DATA = re.compile(r"\b(\d{2}/\d{2}/\d{4})\b")
 _REGRA = re.compile(r"\b([A-Z]{1,3}\d{1,3}[a-z]?-\d{2,3})\b")
@@ -73,11 +74,20 @@ class LinhaVigencia:
 
 
 @dataclass(frozen=True)
+class MetaDocumento:
+    """Metadados citáveis como [[doc:ID]]: as datas e a identificação do documento."""
+
+    identificacao: str  # identificador, título e versão (números e códigos conferidos aqui)
+    datas: frozenset[date]  # data da norma, publicação, início e fim da vigência
+
+
+@dataclass(frozen=True)
 class Conferencia:
-    trecho_id: int
+    trecho_id: int  # ID citado (trecho, ou documento quando tipo == "doc")
     afirmacao: str
     fatos: tuple[str, ...]
     ausentes: tuple[str, ...]
+    tipo: str = "fonte"  # "fonte" (trecho) | "doc" (metadados do documento)
 
     @property
     def veredito(self) -> str:
@@ -116,6 +126,15 @@ def _data_presente(fato: str, texto: str) -> bool:
     # forma abreviada dos avisos do Portal DF-e: "16-nov", "14-DEZ" (o ano é o do aviso)
     abrev = _sem_acento(_MESES[m - 1][:3])
     return re.search(rf"(?<!\d)0?{d}\s*-\s*{abrev}\b", _sem_acento(texto)) is not None
+
+
+def _e_data(fato: str) -> bool:
+    return bool(_DATA.fullmatch(fato))
+
+
+def _como_data(fato: str) -> date:
+    d, m, a = (int(x) for x in fato.split("/"))
+    return date(a, m, d)
 
 
 def _presente(fato: str, texto: str) -> bool:
@@ -214,13 +233,17 @@ def conferir(
     textos: Mapping[int, str],
     vigencias: Mapping[int, Sequence[LinhaVigencia]] | None = None,
     data_referencia: date | None = None,
+    documentos: Mapping[int, MetaDocumento] | None = None,
 ) -> list[Conferencia]:
     """Uma conferência por marcador.
 
     `textos`: texto próprio de cada trecho citado (sem contexto). `vigencias`: linhas de
-    `regra_vigencia` dos trechos que são regra de NT.
+    `regra_vigencia` dos trechos que são regra de NT. `documentos`: metadados dos documentos
+    citados como [[doc:ID]] (datas só valem se forem as do documento; data derivada, como a
+    véspera de uma data, não sustenta).
     """
     vigencias = vigencias or {}
+    documentos = documentos or {}
     resultado: list[Conferencia] = []
     inicio = 0
     for m in _MARCADOR.finditer(resposta):
@@ -228,8 +251,21 @@ def conferir(
         afirmacao = trecho.split("\n")[-1].strip(" \t.;:,|")
         if not afirmacao and resultado:  # marcadores seguidos: mesma afirmação
             afirmacao = resultado[-1].afirmacao
-        tid = int(m.group(1))
+        tipo, tid = m.group(1), int(m.group(2))
         texto = textos.get(tid, "")
+        if tipo == "doc":
+            doc = documentos.get(tid)
+            fatos = list(fatos_da_afirmacao(afirmacao))
+            ausentes = [
+                f
+                for f in fatos
+                if doc is None
+                or (_e_data(f) and _como_data(f) not in doc.datas)
+                or (not _e_data(f) and not _presente(f, doc.identificacao))
+            ]
+            resultado.append(Conferencia(tid, afirmacao, tuple(fatos), tuple(ausentes), tipo="doc"))
+            inicio = m.end()
+            continue
         if tid in vigencias:
             fatos = list(fatos_da_afirmacao(afirmacao, com_datas=False))
             ausentes = [f for f in fatos if not _presente(f, texto)]
@@ -280,6 +316,23 @@ SQL_TEXTOS = """
                     ELSE texto END AS texto
     FROM trecho WHERE id = ANY(CAST(:ids AS bigint[]))
 """
+SQL_DOCUMENTOS = """
+    SELECT id, identificador, titulo, versao, data_norma, data_publicacao, vigencia_inicio,
+           vigencia_fim
+    FROM documento_fonte WHERE id = ANY(CAST(:ids AS bigint[]))
+"""
+
+
+def meta_documento(r: Any) -> MetaDocumento:
+    """Linha de SQL_DOCUMENTOS -> MetaDocumento."""
+    return MetaDocumento(
+        identificacao=" ".join(x for x in (r.identificador, r.titulo, r.versao) if x),
+        datas=frozenset(
+            d for d in (r.data_norma, r.data_publicacao, r.vigencia_inicio, r.vigencia_fim) if d
+        ),
+    )
+
+
 SQL_VIGENCIAS = """
     SELECT r.trecho_id, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.vigencia_fim,
            rv.nota
