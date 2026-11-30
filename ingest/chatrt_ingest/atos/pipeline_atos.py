@@ -29,9 +29,11 @@ from chatrt_ingest.parsers.ato_pdf import (
     romano,
     texto_pdf,
 )
+from chatrt_ingest.visao_geral import data_por_extenso, ler_data_extenso
 
 log = logging.getLogger(__name__)
-VERSAO_PIPELINE = "2026-11-28.2"  # entra no hash: mudou o mapeamento, muda o documento
+# entra no hash: mudou o mapeamento, muda o documento (2026-11-30: ementa e data da norma, ADR 0020)
+VERSAO_PIPELINE = "2026-11-30"
 ORGAO = "RFB / CGIBS"
 
 
@@ -226,12 +228,12 @@ def _doc(
     hash_: str,
     meta: dict[str, Any],
 ) -> int:
-    return int(
+    doc_id = int(
         conn.execute(
             text("""
             INSERT INTO documento_fonte (tipo, identificador, versao, titulo, orgao, url_oficial,
-                data_publicacao, vigencia_inicio, hash_conteudo, status, metadados)
-            VALUES ('ato', :i, :v, :t, :o, :u, :p, :p, :h, 'ativo', CAST(:m AS jsonb))
+                data_norma, data_publicacao, vigencia_inicio, hash_conteudo, status, metadados)
+            VALUES ('ato', :i, :v, :t, :o, :u, :dn, :p, :p, :h, 'ativo', CAST(:m AS jsonb))
             RETURNING id"""),
             {
                 "i": fonte.sigla,
@@ -241,12 +243,33 @@ def _doc(
                 ),
                 "o": ORGAO,
                 "u": fonte.url,
+                "dn": ler_data_extenso(ato.data_extenso),
                 "p": fonte.publicacao,
                 "h": hash_,
                 "m": json.dumps(meta, ensure_ascii=False),
             },
         ).scalar_one()
     )
+    if ato.ementa:
+        data_norma = ler_data_extenso(ato.data_extenso)
+        conn.execute(
+            text("""
+            INSERT INTO trecho (documento_id, chave_dispositivo, caminho_hierarquico, tipo_trecho,
+                ordem, contexto, texto, vigencia_inicio, metadados)
+            VALUES (:d, 'ementa', 'ementa', 'ementa', -2, :ctx, :t, :vi, '{}')
+            """),
+            {
+                "d": doc_id,
+                "ctx": (
+                    f"Ato Conjunto {ato.orgao} nº {ato.numero}, de {data_por_extenso(data_norma)}"
+                    if data_norma
+                    else None
+                ),
+                "t": ato.ementa,
+                "vi": fonte.publicacao,
+            },
+        )
+    return doc_id
 
 
 def _inserir_trechos(
