@@ -127,3 +127,29 @@ def test_frases_sem_citacao() -> None:
         "Em 2027 muda para 8,8%.",
         "3 (regime normal) | **Definida**, desde 05/10/2026",
     ]
+
+
+def test_aviso_com_data_abreviada_e_modelo_negado() -> None:
+    aviso = "Aviso de 12/11/2026\nNTs com produção postergadas de 16-nov PARA 14-DEZ: NT 2026.008"
+    (c,) = conferir("O aviso de 12/11/2026 adiou para 14/12/2026 [[fonte:1]].", {1: aviso})
+    assert c.veredito == "sustenta"
+    vig = [
+        LinhaVigencia(1, 55, "definida", D, None),
+        LinhaVigencia(1, 65, "nao_aplicavel", None, None),
+    ]
+    (c,) = conferir(
+        "| NB01-20 | Só 55 (não se aplica ao 65) | Definida, desde 05/10/2026 [[fonte:9]] |",
+        {9: "Regra NB01-20"},
+        {9: vig},
+        HOJE,
+    )
+    assert c.veredito == "sustenta"
+    # a data anotada na nota da linha ("data anterior …") também sustenta
+    vig_nota = [LinhaVigencia(3, 55, "definida", D, None, "data anterior 16/11/2026 (histórico)")]
+    (c,) = conferir(
+        "CRT 3, modelo 55: definida desde 05/10/2026 (antes 16/11/2026) [[fonte:9]]",
+        {9: "Regra"},
+        {9: vig_nota},
+        HOJE,
+    )
+    assert c.veredito == "sustenta"

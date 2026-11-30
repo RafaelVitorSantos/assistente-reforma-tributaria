@@ -69,6 +69,7 @@ class LinhaVigencia:
     situacao: str
     inicio: date | None
     fim: date | None
+    nota: str | None = None  # "data anterior 16/11/2026 (…)": o painel mostra; também sustenta
 
 
 @dataclass(frozen=True)
@@ -110,7 +111,11 @@ def _data_presente(fato: str, texto: str) -> bool:
         return False
     dia = r"1\s*[º°o]?" if d == 1 else str(d)
     padrao = rf"(?<!\d){dia}\s+de\s+{_MESES[m - 1]}\s+de\s+{a}"
-    return re.search(padrao, texto, re.IGNORECASE) is not None
+    if re.search(padrao, texto, re.IGNORECASE):
+        return True
+    # forma abreviada dos avisos do Portal DF-e: "16-nov", "14-DEZ" (o ano é o do aviso)
+    abrev = _sem_acento(_MESES[m - 1][:3])
+    return re.search(rf"(?<!\d)0?{d}\s*-\s*{abrev}\b", _sem_acento(texto)) is not None
 
 
 def _presente(fato: str, texto: str) -> bool:
@@ -148,6 +153,14 @@ def _modelos(afirmacao: str) -> set[int]:
     if m:
         return {int(x) for x in re.findall(r"55|65", m.group(1))}
     s = _sem_acento(afirmacao)
+    # "Só 55 (não se aplica ao 65)": o modelo depois de "não/exceto/sem" fica de fora
+    positivos = set()
+    for mm in re.finditer(r"\b(55|65)\b", s):
+        antes = s[max(0, mm.start() - 25) : mm.start()]
+        if not re.search(r"\b(nao|exceto|sem|salvo)\b", antes):
+            positivos.add(int(mm.group(1)))
+    if positivos:
+        return positivos
     achados = set()
     if re.search(r"\bnfc-e\b", s):
         achados.add(65)
@@ -182,6 +195,9 @@ def _conferir_situacao(
             + "".join(f"; CRT {x.crt}/{x.modelo}: {_vigente(x, data_ref)}" for x in divergentes)
         )
     datas_vigencia = {d for x in alvo for d in (x.inicio, x.fim) if d}
+    for x in alvo:
+        for dd, mm, aa in re.findall(r"(\d{2})/(\d{2})/(\d{4})", x.nota or ""):
+            datas_vigencia.add(date(int(aa), int(mm), int(dd)))
     for d in _DATA.findall(afirmacao):
         fatos.append(d)
         dia, mes, ano = (int(p) for p in d.split("/"))
@@ -258,11 +274,15 @@ def sem_citacao(resposta: str) -> list[str]:
 
 
 # SQL para montar as entradas a partir da base (eval e conferência manual)
+# o aviso do Portal DF-e traz a data no cabeçalho ("Aviso de 12/11/2026"): faz parte dele
 SQL_TEXTOS = """
-    SELECT id, texto FROM trecho WHERE id = ANY(CAST(:ids AS bigint[]))
+    SELECT id, CASE WHEN tipo_trecho = 'aviso' THEN caminho_hierarquico || E'\n' || texto
+                    ELSE texto END AS texto
+    FROM trecho WHERE id = ANY(CAST(:ids AS bigint[]))
 """
 SQL_VIGENCIAS = """
-    SELECT r.trecho_id, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.vigencia_fim
+    SELECT r.trecho_id, rv.crt, rv.modelo, rv.situacao, rv.vigencia_inicio, rv.vigencia_fim,
+           rv.nota
     FROM regra_validacao r JOIN regra_vigencia rv ON rv.regra_validacao_id = r.id
     WHERE r.trecho_id = ANY(CAST(:ids AS bigint[]))
 """

@@ -19,7 +19,9 @@ export type DetalheTrecho = {
     versao: string;
     titulo: string | null;
     orgao: string;
+    data_norma: string | null;
     data_publicacao: string | null;
+    vigencia_inicio: string | null;
     status: string;
     url_oficial: string;
   };
@@ -49,6 +51,7 @@ export type DetalheTrecho = {
       fim: string | null;
       precisao: string | null;
       nota: string | null;
+      aviso: { trecho_id: number; data: string; url: string } | null;
     }[];
     alertas: string[];
     precedencia: unknown;
@@ -129,6 +132,12 @@ function ConteudoPainel({ d }: { d: DetalheTrecho }) {
         <p className="text-base font-semibold">{doc.identificador}</p>
         <p className="mt-1">{d.dispositivo}</p>
         <dl className="mt-3 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+          {doc.data_norma && doc.tipo !== "nt" && doc.tipo !== "tabela" && (
+            <>
+              <dt className="text-muted-foreground">Data da norma</dt>
+              <dd>{dataBr(doc.data_norma)}</dd>
+            </>
+          )}
           <dt className="text-muted-foreground">Versão</dt>
           <dd>
             {doc.versao}
@@ -249,6 +258,16 @@ function SituacaoRegra({ regra }: { regra: NonNullable<DetalheTrecho["regra"]> }
                           {SITUACAO_REGRA[s.situacao] ?? s.situacao}
                           {s.inicio && ` desde ${dataBr(s.inicio)}`}
                           {s.fim && ` até ${dataBr(s.fim)}`}
+                          {s.aviso && (
+                            <a
+                              href={s.aviso.url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="block text-primary underline-offset-4 hover:underline"
+                            >
+                              data fixada por aviso do Portal DF-e de {dataBr(s.aviso.data)}
+                            </a>
+                          )}
                           {s.nota && <span className="block text-muted-foreground">{s.nota}</span>}
                         </>
                       ) : (
