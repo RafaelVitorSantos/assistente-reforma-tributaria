@@ -10,9 +10,11 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff)$/,
-  POST: /^chat$/,
+  GET: /^(conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36})$/,
+  POST: /^(chat|xml\/analisar)$/,
 };
+
+const LIMITE_UPLOAD = 6 * 1024 * 1024; // 5 MB do XML + o envelope do multipart
 
 async function repassar(req: NextRequest, caminho: string[]): Promise<Response> {
   const rota = caminho.join("/");
@@ -20,12 +22,19 @@ async function repassar(req: NextRequest, caminho: string[]): Promise<Response> 
     return Response.json({ detail: "rota não encontrada" }, { status: 404 });
   }
   const destino = `${apiUrl()}/${rota}${req.nextUrl.search}`;
+  const upload = rota === "xml/analisar"; // multipart: repassa o tipo (com o boundary) e os bytes
+  if (upload && Number(req.headers.get("content-length") ?? 0) > LIMITE_UPLOAD) {
+    return Response.json({ detail: "o arquivo passa do limite de 5 MB" }, { status: 413 });
+  }
   let resp: Response;
   try {
     resp = await fetch(destino, {
       method: req.method,
-      headers: { "content-type": "application/json", accept: req.headers.get("accept") ?? "*/*" },
-      body: req.method === "POST" ? await req.text() : undefined,
+      headers: {
+        "content-type": upload ? (req.headers.get("content-type") ?? "") : "application/json",
+        accept: req.headers.get("accept") ?? "*/*",
+      },
+      body: req.method !== "POST" ? undefined : upload ? await req.arrayBuffer() : await req.text(),
       signal: req.signal,
       cache: "no-store",
     });

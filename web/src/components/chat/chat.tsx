@@ -93,6 +93,9 @@ export function Chat() {
   const pathname = usePathname();
   const params = useSearchParams();
   const conversaDaUrl = params.get("c");
+  const perguntaDaUrl = params.get("pergunta");
+  const dataDaUrl = params.get("data");
+  const enviouDaUrl = useRef(false);
 
   const [dataReferencia, setDataReferencia] = useState(() => hojeBrasilia());
   const [mensagens, setMensagens] = useState<MensagemUI[]>([]);
@@ -180,6 +183,14 @@ export function Chat() {
     },
     [atualizarUltima, conversaId, dataReferencia, gerando, pathname, router],
   );
+
+  // "Explicar com IA" (página /xml): abre o chat já com a pergunta e a data da análise
+  useEffect(() => {
+    if (!perguntaDaUrl || enviouDaUrl.current || conversaDaUrl) return;
+    enviouDaUrl.current = true;
+    if (dataDaUrl && /^\d{4}-\d{2}-\d{2}$/.test(dataDaUrl)) setDataReferencia(dataDaUrl);
+    void enviar(perguntaDaUrl);
+  }, [perguntaDaUrl, dataDaUrl, conversaDaUrl, enviar]);
 
   const novaConversa = () => {
     controle.current?.abort();

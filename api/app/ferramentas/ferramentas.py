@@ -16,6 +16,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
+from uuid import UUID
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -641,8 +642,35 @@ async def _consultar_tabela(ctx: ContextoFerramentas, entrada: dict[str, Any]) -
 # analisar_xml (Fase 3)
 
 
-async def _analisar_xml(_ctx: ContextoFerramentas, _entrada: dict[str, Any]) -> str:
-    return _json({"erro": "análise de XML ainda não disponível (Fase 3)"})
+async def _analisar_xml(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    """Resultado do validador determinístico (CPF/CNPJ mascarados; o XML nunca é guardado)."""
+    from app.analise.servico import carregar
+
+    try:
+        analise_id = UUID(entrada["arquivo_id"])
+    except ValueError:
+        return _json({"erro": "arquivo_id inválido: use o id da análise mostrado ao usuário"})
+    r = await carregar(ctx.sessionmaker, analise_id)
+    if r is None:
+        return _json({"erro": "análise não encontrada ou expirada (7 dias); peça o upload de novo"})
+    ids = {a["regra_trecho_id"] for a in r["achados"] if a.get("regra_trecho_id")}
+    ctx.recuperados.update(ids)  # a regra violada é citável pelo ID do trecho dela
+    if ids:
+        async with ctx.sessionmaker() as s:
+            for x in await s.execute(
+                text(
+                    "SELECT DISTINCT documento_id FROM trecho WHERE id = ANY(CAST(:i AS bigint[]))"
+                ),
+                {"i": sorted(ids)},
+            ):
+                ctx.documentos.add(x.documento_id)
+    return _json(
+        {
+            "aviso": "veredito do validador determinístico; explique, não acrescente nem retire "
+            "achados. Cite a regra pelo regra_trecho_id.",
+            **r,
+        }
+    )
 
 
 # ---------------------------------------------------------------------------------------------
@@ -700,7 +728,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "analisar_xml": {
         "type": "object",
-        "properties": {"arquivo_id": {"type": "string", "minLength": 1, "maxLength": 80}},
+        "properties": {"arquivo_id": {"type": "string", "minLength": 36, "maxLength": 36}},
         "required": ["arquivo_id"],
         "additionalProperties": False,
     },
@@ -735,7 +763,10 @@ DESCRICOES = {
         "descrição, as reduções, os documentos em que vale e o dispositivo da LC 214."
     ),
     "analisar_xml": (
-        "Resultado do validador determinístico para um XML enviado (ainda não disponível: Fase 3)."
+        "Resultado do validador determinístico (sem LLM) para um XML enviado pelo usuário: "
+        "resumo do documento, validação XSD, achados (🔴 erro, 🟡 aviso, 🔵 informação) com o "
+        "código da regra da NT, valor encontrado e esperado e a situação de vigência da regra. "
+        "`arquivo_id` é o id da análise."
     ),
 }
 

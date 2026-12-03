@@ -39,6 +39,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/" className="text-muted-foreground hover:text-foreground">
                 Chat
               </Link>
+              <Link href="/xml" className="text-muted-foreground hover:text-foreground">
+                Análise de XML
+              </Link>
               <Link href="/fontes" className="text-muted-foreground hover:text-foreground">
                 Fontes
               </Link>

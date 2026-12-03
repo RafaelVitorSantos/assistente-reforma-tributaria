@@ -159,7 +159,7 @@ def test_ferramentas_na_base(base: Engine) -> None:
     linha = obrig["linhas"][0]
     assert linha["situacao"] == "incerta" and linha["mais_cedo"] == "2027-01-01"
     assert tab["linhas"][0]["codigo"] == "000001"
-    assert "Fase 3" in xml["erro"]
+    assert xml["erro"] == "entrada inválida"  # id de análise precisa ser um UUID
     # todos os IDs devolvidos (inclusive as candidatas da obrigatoriedade incerta) são citáveis
     ids = {t["id"] for t in busca["trechos"]} | {t["id"] for t in disp["trechos"]}
     ids |= {c["trecho_id"] for c in linha["candidatas"]} | {tab["linhas"][0]["id"]}
