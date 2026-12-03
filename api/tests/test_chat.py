@@ -319,3 +319,23 @@ def test_citacao_de_documento_no_turno(base: Engine) -> None:  # noqa: F811
     finally:
         with base.begin() as conn:
             conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))
+
+
+@pytest.mark.integracao
+def test_texto_depois_da_busca_comeca_novo_paragrafo(base: Engine) -> None:  # noqa: F811
+    async def roteiro(f: dict[str, Ferramenta]) -> AsyncIterator[Evento]:
+        yield TextoDelta("Vou tentar de novo.")
+        yield FerramentaChamada("t1", "buscar_legislacao", {"consulta": "alíquota"})
+        _, erro = await executar_ferramenta(f["buscar_legislacao"], {"consulta": "alíquota"})
+        yield FerramentaResultado("t1", "buscar_legislacao", erro)
+        yield TextoDelta("A CBS é de 0,9%.")
+        yield Fim("falso-1", "end_turn")
+
+    try:
+        with TestClient(_app(base, lambda: LLMFalso(roteiro))) as c:
+            eventos = _sse(c.post("/chat", json={"mensagem": "x"}).text)
+            texto = "".join(d["texto"] for n, d in eventos if n == "texto")
+            assert texto == "Vou tentar de novo.\n\nA CBS é de 0,9%."
+    finally:
+        with base.begin() as conn:
+            conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))

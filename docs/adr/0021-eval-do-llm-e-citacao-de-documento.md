@@ -52,7 +52,8 @@
 
 Ver `docs/relatorios/eval-llm.md`. Primeira rodada em 30/11/2026, com `claude-sonnet-5-5` no modo
 `agent_sdk`: 30 das 32 perguntas. A rt-031 e a rt-032 bateram no limite de uso da assinatura ("5-hour
-limit") e ficaram como não avaliadas. Para rodar só as que faltam:
+limit") e ficaram como não avaliadas. Uma nova tentativa em 03/12/2026 bateu no limite semanal
+(volta às 4h). Para rodar só as que faltam:
 `avaliar-chat --reaproveitar data/eval/llm-20261130-0119.json`.
 
 | métrica | valor |

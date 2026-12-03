@@ -1,6 +1,6 @@
 # Eval do LLM
 
-Gerado por `python -m chatrt_ingest avaliar-chat` em 30/11/2026 01:25, modelo `claude-sonnet-5-5`, 30 perguntas. Métricas em `eval/README.md` e no ADR 0021. Perguntas com erro do LLM ficam fora das métricas (não avaliadas).
+Gerado por `python -m chatrt_ingest avaliar-chat` em 03/12/2026 20:07, modelo `claude-sonnet-5-5`, 32 perguntas. Métricas em `eval/README.md` e no ADR 0021. Perguntas com erro do LLM ficam fora das métricas (não avaliadas).
 
 | métrica | valor |
 |---|---:|
@@ -11,7 +11,7 @@ Gerado por `python -m chatrt_ingest avaliar-chat` em 30/11/2026 01:25, modelo `c
 | citações sustentadas / conferíveis | 0.94 (117/125) |
 | citações não conferíveis (sem número, data ou código) | 194 |
 | frases com número, data ou código sem citação | 56 |
-| perguntas não avaliadas (erro do LLM) | 0 |
+| perguntas não avaliadas (erro do LLM) | 2: rt-031, rt-032 |
 
 ## Por pergunta
 
@@ -47,6 +47,8 @@ Gerado por `python -m chatrt_ingest avaliar-chat` em 30/11/2026 01:25, modelo `c
 | rt-029 | — | — | sim/sim ✅ | 0 | 0 | 0 | 0 | 12.9 |
 | rt-030 | — | — | sim/sim ✅ | 0 | 0 | 0 | 0 | 10.0 |
 | rt-002 | — | — | sim/sim ✅ | 0 | 0 | 0 | 0 | 11.0 |
+| rt-031 | — | — | não/não — | 0 | 0 | 0 | 0 | 6.0 |
+| rt-032 | — | — | não/não — | 0 | 0 | 0 | 0 | 1.6 |
 
 ## Citações não sustentadas, inválidas e erros
 
@@ -69,4 +71,10 @@ Gerado por `python -m chatrt_ingest avaliar-chat` em 30/11/2026 01:25, modelo `c
 **rt-023**: Serviços de educação e medicamentos têm redução de alíquota do IBS/CBS?
 - [fonte:85139] Composições para nutrição enteral e parenteral, composições especiais e fórmulas para pessoas com erros inatos do metabolismo (Anexo VI) | M (falta: 60)
 - [fonte:85140] - A redução de 60% só se aplica aos medicamentos industrializados ou importados por pessoas jurídicas que tenham firmado compromisso de ajus (falta: 60)
+
+**rt-031**: As regras da NT 2026.008 estão em produção em 20/11/2026?
+- erro: Não foi possível concluir a resposta. Tente de novo.
+
+**rt-032**: Quais os principais temas da LC 227/2026?
+- erro: Não foi possível concluir a resposta. Tente de novo.
 

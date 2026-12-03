@@ -232,13 +232,19 @@ class ServicoChat:
                 [*anteriores, Mensagem("user", pergunta)],
                 criar_ferramentas(ctx),
             )
+            quebra_pendente = False
             async for ev in eventos:
                 if isinstance(ev, TextoDelta):
-                    liberado, novas = filtro.alimentar(ev.texto)
+                    pedaco = ev.texto
+                    if quebra_pendente and pedaco.strip():
+                        pedaco = "\n\n" + pedaco  # texto novo depois de uma busca: novo parágrafo
+                        quebra_pendente = False
+                    liberado, novas = filtro.alimentar(pedaco)
                     async for saida in self._saidas(liberado, novas, est, filtro):
                         yield saida
                 elif isinstance(ev, FerramentaChamada):
                     est.ferramentas += 1
+                    quebra_pendente = bool(est.texto)
                     yield FerramentaEvento(ev.nome, "chamada", entrada=ev.entrada)
                 elif isinstance(ev, FerramentaResultado):
                     _anotar_ordem(est, ctx.recuperados)
