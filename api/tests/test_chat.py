@@ -339,3 +339,18 @@ def test_texto_depois_da_busca_comeca_novo_paragrafo(base: Engine) -> None:  # n
     finally:
         with base.begin() as conn:
             conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))
+
+
+def test_mensagem_de_limite_de_uso() -> None:
+    from app.chat.orquestrador import _mensagem_de_erro
+
+    msg = _mensagem_de_erro(
+        ErroLLM(
+            "Agent SDK terminou com erro (success): You've hit your weekly limit · resets 7am (UTC)"
+        )
+    )
+    assert "limite de uso" in msg and "7am (UTC)" in msg
+    assert (
+        _mensagem_de_erro(RuntimeError("x"))
+        == "Não foi possível concluir a resposta. Tente de novo."
+    )

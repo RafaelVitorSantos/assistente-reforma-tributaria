@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
@@ -265,7 +266,7 @@ class ServicoChat:
         except Exception as exc:
             log.exception("turno do chat falhou (conversa %s)", conversa_id)
             situacao["erro"] = type(exc).__name__
-            yield ErroEvento("Não foi possível concluir a resposta. Tente de novo.")
+            yield ErroEvento(_mensagem_de_erro(exc))
         except BaseException:
             situacao["interrompida"] = True  # cliente desconectou (cancelamento)
             raise
@@ -464,6 +465,23 @@ def meta_documento(r: Any) -> dict[str, Any]:
         "vigencia_fim": _iso(r.vigencia_fim),
         "url_oficial": r.url_oficial,
     }
+
+
+_RX_LIMITE = re.compile(r"hit your [\w -]*limit", re.IGNORECASE)
+_RX_RENOVA = re.compile(r"resets? ([^·\n]{1,40})", re.IGNORECASE)
+
+
+def _mensagem_de_erro(exc: BaseException) -> str:
+    """Mensagem para o usuário. Limite de uso do plano é dito com clareza; o resto é genérico."""
+    texto = str(exc)
+    if _RX_LIMITE.search(texto):
+        renova = _RX_RENOVA.search(texto)
+        quando = f" Renova: {renova.group(1).strip()}." if renova else ""
+        return (
+            "O limite de uso do Claude desta instalação foi atingido, e o chat volta a "
+            f"responder quando ele renovar.{quando}"
+        )
+    return "Não foi possível concluir a resposta. Tente de novo."
 
 
 def _anotar_ordem(est: _Estado, recuperados: set[int]) -> None:

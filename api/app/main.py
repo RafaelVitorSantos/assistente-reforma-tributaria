@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import health
+from app.analise.rotas import router as xml_router
 from app.chat.orquestrador import ServicoChat, carregar_system
 from app.chat.rotas import router as chat_router
 from app.config import get_settings
@@ -74,4 +75,5 @@ app.add_middleware(
 )
 app.include_router(health.router)
 app.include_router(chat_router)
+app.include_router(xml_router)
 app.include_router(fontes_router)

@@ -17,6 +17,8 @@ dependencies = [
     "claude-agent-sdk>=0.2",
     "jsonschema>=4.23",
     "pyyaml>=6.0",  # sinônimos da busca (app/busca/sinonimos.yaml)
+    "lxml>=5.0",  # leitura segura do XML da NF-e (app/analise)
+    "xmlschema>=4.0",  # validação XSD (PROMPT.md)
     # Embeddings padrão (BGE-M3 local). No Docker/CI, o torch vem do índice CPU (sem CUDA).
     "sentence-transformers>=3.0",
 ]
