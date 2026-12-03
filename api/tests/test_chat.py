@@ -285,3 +285,57 @@ def test_desconexao_persiste_resposta_parcial(base: Engine) -> None:  # noqa: F8
     finally:
         with base.begin() as conn:
             conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))
+
+
+@pytest.mark.integracao
+def test_citacao_de_documento_no_turno(base: Engine) -> None:  # noqa: F811
+    async def roteiro(f: dict[str, Ferramenta]) -> AsyncIterator[Evento]:
+        texto, _erro = await executar_ferramenta(
+            f["buscar_legislacao"], {"consulta": "alíquota de teste da CBS"}
+        )
+        doc = json.loads(texto)["trechos"][0]["documento_id"]
+        yield TextoDelta(f"A LC TESTE é a fonte [[doc:{doc}]] e não [[doc:999999]].")
+        yield Fim("falso-1", "end_turn")
+
+    try:
+        with TestClient(_app(base, lambda: LLMFalso(roteiro))) as c:
+            eventos = _sse(c.post("/chat", json={"mensagem": "x"}).text)
+            chip = next(d for n, d in eventos if n == "citacao")
+            assert chip["tipo_citacao"] == "documento" and chip["norma"] == "LC TESTE"
+            texto = "".join(d["texto"] for n, d in eventos if n == "texto")
+            assert texto == f"A LC TESTE é a fonte [[doc:{chip['id']}]] e não ."
+            assert eventos[-1][1]["citacoes_invalidas"] == 1
+            conversa = eventos[0][1]["conversa_id"]
+            cits = c.get(f"/conversas/{conversa}").json()["mensagens"][1]["citacoes"]
+            assert [(x["tipo_citacao"], x["id"]) for x in cits] == [("documento", chip["id"])]
+        with base.connect() as conn:
+            linhas = conn.execute(
+                text("SELECT marcador, trecho_id, documento_id, valida FROM citacao ORDER BY id")
+            ).all()
+            assert [(x.marcador, x.trecho_id, x.documento_id, x.valida) for x in linhas] == [
+                (f"doc:{chip['id']}", None, chip["id"], True),
+                ("doc:999999", None, None, False),
+            ]
+    finally:
+        with base.begin() as conn:
+            conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))
+
+
+@pytest.mark.integracao
+def test_texto_depois_da_busca_comeca_novo_paragrafo(base: Engine) -> None:  # noqa: F811
+    async def roteiro(f: dict[str, Ferramenta]) -> AsyncIterator[Evento]:
+        yield TextoDelta("Vou tentar de novo.")
+        yield FerramentaChamada("t1", "buscar_legislacao", {"consulta": "alíquota"})
+        _, erro = await executar_ferramenta(f["buscar_legislacao"], {"consulta": "alíquota"})
+        yield FerramentaResultado("t1", "buscar_legislacao", erro)
+        yield TextoDelta("A CBS é de 0,9%.")
+        yield Fim("falso-1", "end_turn")
+
+    try:
+        with TestClient(_app(base, lambda: LLMFalso(roteiro))) as c:
+            eventos = _sse(c.post("/chat", json={"mensagem": "x"}).text)
+            texto = "".join(d["texto"] for n, d in eventos if n == "texto")
+            assert texto == "Vou tentar de novo.\n\nA CBS é de 0,9%."
+    finally:
+        with base.begin() as conn:
+            conn.execute(text("TRUNCATE conversa RESTART IDENTITY CASCADE"))

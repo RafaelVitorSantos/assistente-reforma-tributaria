@@ -38,5 +38,7 @@ lint-api:
 lint-web:
 	cd web && npm run lint && npm run typecheck
 
-eval: ## avaliação RAG (Fase 4)
-	@echo "make eval: implementado na Fase 4 (ver eval/README.md)" && exit 1
+eval: ## conferência das fontes + eval de recuperação + eval do LLM (usa o LLM do .env; falha se houver citação alucinada)
+	$(API_PY) -m chatrt_ingest conferir-eval
+	$(API_PY) -m chatrt_ingest avaliar-busca
+	$(API_PY) -m chatrt_ingest avaliar-chat

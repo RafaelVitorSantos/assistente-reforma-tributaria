@@ -4,7 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import type { MetaCitacao } from "@/lib/chat";
-import { idDaCitacao, marcarCitacoes, ordemDasCitacoes, rotuloCitacao } from "@/lib/citacoes";
+import { marcarCitacoes, ordemDasCitacoes, refDaCitacao, rotuloCitacao, type RefCitacao } from "@/lib/citacoes";
 
 /**
  * Resposta do assistente em Markdown (tabelas, listas, blocos XML), com cada `[[fonte:ID]]` como
@@ -17,28 +17,29 @@ export function Resposta({
   aoAbrirFonte,
 }: {
   texto: string;
-  citacoes: Record<number, MetaCitacao>;
-  aoAbrirFonte: (id: number) => void;
+  citacoes: Record<string, MetaCitacao>;
+  aoAbrirFonte: (ref: RefCitacao) => void;
 }) {
   const ordem = ordemDasCitacoes(texto);
   const componentes: Components = {
     a: ({ href, children }) => {
-      const id = idDaCitacao(href);
-      if (id === null) {
+      const ref = refDaCitacao(href);
+      if (ref === null) {
         return (
           <a href={href} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-4">
             {children}
           </a>
         );
       }
-      const numero = ordem.indexOf(id) + 1;
-      const rotulo = rotuloCitacao(citacoes[id]) ?? `fonte ${id}`;
+      const numero = ordem.indexOf(ref.chave) + 1;
+      const rotulo =
+        rotuloCitacao(citacoes[ref.chave]) ?? (ref.tipo === "doc" ? `documento ${ref.id}` : `fonte ${ref.id}`);
       return (
         <button
           type="button"
-          onClick={() => aoAbrirFonte(id)}
+          onClick={() => aoAbrirFonte(ref)}
           title={rotulo}
-          aria-label={`Fonte ${numero}: ${rotulo}. Abrir o trecho citado`}
+          aria-label={`Fonte ${numero}: ${rotulo}. Abrir ${ref.tipo === "doc" ? "os dados do documento" : "o trecho citado"}`}
           className="mx-0.5 inline-flex max-w-[16rem] items-center gap-1 rounded-full border bg-muted px-2 py-0 align-baseline text-[0.7rem] leading-5 font-medium text-foreground hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           <span className="text-muted-foreground">{numero}</span>

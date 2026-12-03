@@ -263,3 +263,53 @@ async def trecho(request: Request, trecho_id: int, data: date | None = None) -> 
             "removida_por": meta.get("removida_por"),
         }
     return corpo
+
+
+_SQL_DOCUMENTO = """
+    SELECT id, tipo, identificador, versao, titulo, orgao, url_oficial, data_norma,
+           data_publicacao, vigencia_inicio, vigencia_fim, status, somente_metadados
+    FROM documento_fonte WHERE id = :id
+"""
+_SQL_VERSOES_DOC = """
+    SELECT id, versao, data_publicacao, vigencia_inicio, status
+    FROM documento_fonte WHERE identificador = :i AND NOT somente_metadados
+    ORDER BY data_publicacao NULLS FIRST, id
+"""
+
+
+@router.get("/documentos/{documento_id}")
+async def documento(request: Request, documento_id: int) -> dict[str, Any]:
+    """Painel do chip [[doc:ID]]: os metadados que a citação sustenta (ADR 0021)."""
+    async with request.app.state.sessionmaker() as s:
+        d = (await s.execute(text(_SQL_DOCUMENTO), {"id": documento_id})).first()
+        if d is None:
+            raise HTTPException(404, "documento não encontrado")
+        versoes = (await s.execute(text(_SQL_VERSOES_DOC), {"i": d.identificador})).all()
+    return {
+        "id": d.id,
+        "tipo": d.tipo,
+        "identificador": d.identificador,
+        "versao": d.versao,
+        "titulo": d.titulo,
+        "orgao": d.orgao,
+        "url_oficial": d.url_oficial,
+        "data_norma": d.data_norma,
+        "data_publicacao": d.data_publicacao,
+        "vigencia_inicio": d.vigencia_inicio,
+        "vigencia_fim": d.vigencia_fim,
+        "status": d.status,
+        # nas leis as "versões" são coletas: só NT e tabela listam versões
+        "versoes": [
+            {
+                "id": v.id,
+                "versao": v.versao,
+                "data_publicacao": v.data_publicacao,
+                "vigencia_inicio": v.vigencia_inicio,
+                "status": v.status,
+                "atual": v.id == d.id,
+            }
+            for v in versoes
+        ]
+        if d.tipo in ("nt", "tabela")
+        else [],
+    }

@@ -71,3 +71,15 @@ def test_qualquer_particao_da_o_mesmo_resultado() -> None:
         texto, _, chips = _rodar(pedacos, {1, 3})
         assert (texto, chips) == (esperado, chips_esperados)
     assert esperado == "Em 2026 [[fonte:1]] a CBS  tem [link](u) e [[fonte:3]] [x] fim."
+
+
+def test_citacao_de_documento() -> None:
+    f = FiltroCitacoes(lambda i: i == 12, lambda d: d == 5)
+    a, novas_a = f.alimentar("Publicada em 30/10/2026 [[do")
+    b, novas_b = f.alimentar("c:5]] e texto [[fonte:12]] e [[doc:12]].")
+    assert a + b == "Publicada em 30/10/2026 [[doc:5]] e texto [[fonte:12]] e ."
+    assert [(c.tipo, c.documento_id, c.trecho_id) for c in novas_a + novas_b] == [
+        ("doc", 5, None),
+        ("fonte", None, 12),
+    ]
+    assert f.avaliadas["doc:12"].valida is False  # trecho 12 recuperado não vale como documento

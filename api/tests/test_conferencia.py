@@ -61,7 +61,8 @@ def test_linha_de_tabela_e_marcadores_seguidos() -> None:
     c = conferir(resposta, {1: CAPUT_343, 2: INCISO_343, 3: ART_346})
     assert c[0].afirmacao == "LC 214/2025 | art. 346 | 0,9% em 2026"
     assert c[0].veredito == "sustenta"
-    assert [x.veredito for x in c[1:]] == ["sustenta", "nao_sustenta"]
+    # marcadores seguidos sustentam juntos: o caput tem os 0,1%
+    assert [x.veredito for x in c[1:]] == ["sustenta", "sustenta"]
 
 
 def test_marcador_no_fim_do_item_responde_pelas_frases_do_item() -> None:
@@ -150,6 +151,63 @@ def test_aviso_com_data_abreviada_e_modelo_negado() -> None:
         "CRT 3, modelo 55: definida desde 05/10/2026 (antes 16/11/2026) [[fonte:9]]",
         {9: "Regra"},
         {9: vig_nota},
+        HOJE,
+    )
+    assert c.veredito == "sustenta"
+
+
+def test_citacao_de_documento_e_data_derivada() -> None:
+    from app.chat.conferencia import MetaDocumento
+
+    doc = MetaDocumento("NT 2026.008 1.01", frozenset({date(2026, 10, 30), date(2026, 12, 14)}))
+    resposta = (
+        "A v1.01 foi publicada em 30/10/2026 [[doc:3]].\n"
+        "A produção foi adiada para 14/12/2026 [[doc:3]].\n"
+        "Até 13/12/2026, véspera do adiamento, a regra não vale [[doc:3]].\n"
+        "Até 13/12/2026 a SEFAZ não rejeita [[fonte:1]]."
+    )
+    c = conferir(resposta, {1: "Aviso: produção postergada para 14-DEZ"}, documentos={3: doc})
+    assert [(x.tipo, x.veredito) for x in c] == [
+        ("doc", "sustenta"),
+        ("doc", "sustenta"),
+        ("doc", "nao_sustenta"),  # data derivada não sustenta
+        ("fonte", "nao_sustenta"),
+    ]
+    assert c[2].ausentes == ("13/12/2026",)
+
+
+def test_vigencia_do_trecho_data_de_referencia_e_grupo_de_regras() -> None:
+    resposta = (
+        "Em 01/11/2026, a redação vigente até 13/11/2026 previa 0,1% [[fonte:1]].\n"
+        "As regras W59h-20 e W59i-10 têm a mesma data [[fonte:2]][[fonte:3]]."
+    )
+    datas = {1: frozenset({date(2026, 7, 31), date(2026, 11, 13)})}
+    textos = {1: CAPUT_343, 2: "Regra W59h-20 — x", 3: "Regra W59i-10 — y"}
+    c = conferir(resposta, textos, data_referencia=date(2026, 11, 1), datas_trecho=datas)
+    assert [x.veredito for x in c] == ["sustenta", "sustenta", "sustenta"]
+    assert "01/11/2026" not in c[0].fatos  # a data da pergunta não é fato a conferir
+
+
+def test_situacao_mencionada_primeiro() -> None:
+    vig = [LinhaVigencia(1, 55, "sem_efeitos", None, None)]
+    resposta = "CRT 1, modelo 55: sem efeitos; era implementação futura [[fonte:9]]."
+    (c,) = conferir(resposta, {9: "Regra"}, {9: vig}, HOJE)
+    assert c.veredito == "sustenta"
+
+
+def test_definida_negada_e_data_iso_na_nota() -> None:
+    vig = [
+        LinhaVigencia(
+            1, 55, "sem_efeitos", None, None, "removida; produção prevista 2026-11-16: sem efeitos"
+        )
+    ]
+    resposta = "CRT 1, modelo 55: não há data de produção definida; sem efeitos [[fonte:9]]."
+    (c,) = conferir(resposta, {9: "Regra"}, {9: vig}, HOJE)
+    assert c.veredito == "sustenta"
+    (c,) = conferir(
+        "CRT 1, modelo 55: sem efeitos, produção em 16/11/2026 [[fonte:9]]",
+        {9: "Regra"},
+        {9: vig},
         HOJE,
     )
     assert c.veredito == "sustenta"
