@@ -151,14 +151,16 @@ export function Chat() {
   }, []);
 
   const enviar = useCallback(
-    async (texto: string) => {
+    async (texto: string, regenerar = false) => {
       const mensagem = texto.trim();
       if (!mensagem || gerando) return;
       const agora = Date.now();
       setPergunta("");
       if (!conversaId) setTitulo(tituloDe(mensagem));
+      // regenerar: o último par pergunta/resposta sai da tela (a API também o substitui)
+      const substitui = regenerar && conversaId !== null;
       setMensagens((ms) => [
-        ...ms,
+        ...(substitui ? ms.slice(0, ms.findLastIndex((m) => m.papel === "user")) : ms),
         { chave: `u${agora}`, papel: "user", texto: mensagem, dataReferencia, citacoes: {}, ferramentas: [], removidas: 0, estado: "pronta" },
         { chave: `a${agora}`, papel: "assistant", texto: "", dataReferencia, citacoes: {}, ferramentas: [], removidas: 0, estado: "gerando" },
       ]);
@@ -166,7 +168,7 @@ export function Chat() {
       controle.current = ctrl;
       try {
         await enviarPergunta(
-          { mensagem, data_referencia: dataReferencia, conversa_id: conversaId },
+          { mensagem, data_referencia: dataReferencia, conversa_id: conversaId, regenerar: substitui },
           (e) => {
             if (e.tipo === "inicio" && e.conversa_id !== conversaId) {
               setConversaId(e.conversa_id);
@@ -219,10 +221,10 @@ export function Chat() {
     router.replace(pathname, { scroll: false });
   };
 
-  /** Pergunta de novo a última pergunta (entra como um novo turno da conversa). */
+  /** Pergunta de novo a última pergunta e substitui a resposta anterior. */
   const regenerar = () => {
     const ultimaPergunta = [...mensagens].reverse().find((m) => m.papel === "user");
-    if (ultimaPergunta) void enviar(ultimaPergunta.texto);
+    if (ultimaPergunta) void enviar(ultimaPergunta.texto, true);
   };
 
   const composer = (

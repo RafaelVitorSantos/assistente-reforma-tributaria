@@ -164,11 +164,17 @@ class ServicoChat:
         return self._llm
 
     async def abrir(
-        self, pergunta: str, data_referencia: date, conversa_id: UUID | None
+        self,
+        pergunta: str,
+        data_referencia: date,
+        conversa_id: UUID | None,
+        regenerar: bool = False,
     ) -> tuple[UUID, int, list[Mensagem]]:
         """Grava a pergunta (criando a conversa se preciso) e devolve o histórico anterior.
 
         Separado do streaming para o roteador responder 404 antes de abrir o SSE.
+        `regenerar`: se a última pergunta da conversa é exatamente esta, ela e a resposta que veio
+        depois são substituídas pelo novo turno (não duplicam no histórico).
         """
         async with self._sm() as s, s.begin():
             if conversa_id is None:
@@ -187,6 +193,8 @@ class ServicoChat:
                 ).first()
                 if existe is None:
                     raise ConversaNaoEncontrada(str(conversa_id))
+                if regenerar:
+                    await self._descartar_ultimo_turno(s, conversa_id, pergunta)
                 linhas = (
                     await s.execute(
                         text("""SELECT papel, conteudo FROM mensagem WHERE conversa_id = :c
@@ -210,6 +218,28 @@ class ServicoChat:
                 )
             ).scalar_one()
         return conversa_id, mid, anteriores
+
+    @staticmethod
+    async def _descartar_ultimo_turno(s: AsyncSession, conversa_id: UUID, pergunta: str) -> None:
+        """Apaga a última pergunta (se for `pergunta`) e a resposta dela (citações em cascata)."""
+        ultimas = (
+            await s.execute(
+                text("""SELECT id, papel, conteudo FROM mensagem WHERE conversa_id = :c
+                        ORDER BY criado_em DESC, id DESC LIMIT 2"""),
+                {"c": conversa_id},
+            )
+        ).all()
+        # o último turno é [pergunta] (resposta não gravada) ou [pergunta, resposta]
+        turno = list(ultimas[:1]) if ultimas and ultimas[0].papel == "user" else list(ultimas)
+        if len(turno) == 2 and (turno[0].papel, turno[1].papel) != ("assistant", "user"):
+            return
+        pergunta_do_turno = turno[-1] if turno else None
+        if pergunta_do_turno is None or pergunta_do_turno.papel != "user":
+            return
+        if pergunta_do_turno.conteudo == pergunta:
+            await s.execute(
+                text("DELETE FROM mensagem WHERE id = ANY(:ids)"), {"ids": [m.id for m in turno]}
+            )
 
     async def responder(
         self,
