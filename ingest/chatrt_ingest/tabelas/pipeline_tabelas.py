@@ -15,7 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from typing import Any
 
@@ -152,9 +152,19 @@ def ingerir_tabelas(
                 f"checagem de data falhou: maior DthPublicacao do JSON da SVRS = {pub_json}, "
                 f"publicação do {IDENTIFICADOR} v{item.versao} = {item.publicacao}"
             )
-        h = hashlib.sha256(
-            pdf + pagina_classificacao.encode() + pagina_credito.encode()
-        ).hexdigest()
+        # hash do CONTEÚDO interpretado, não do HTML bruto: a página da SVRS muda a cada acesso
+        # (tokens, horários) e fazia o coletor "ver novidade" e reingerir todo dia (ADR 0023)
+        conteudo = json.dumps(
+            [
+                [asdict(x) for x in csts],
+                [asdict(x) for x in classes],
+                [asdict(x) for x in creditos],
+            ],
+            sort_keys=True,
+            default=str,
+            ensure_ascii=False,
+        )
+        h = hashlib.sha256(pdf + conteudo.encode()).hexdigest()
         with engine.begin() as conn:
             existente = conn.execute(
                 text(
@@ -200,9 +210,32 @@ _APAGAR_VERSAO = (
 )
 
 
+_REFERENCIADA = """
+    SELECT 1 FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id
+    WHERE d.identificador = :i AND d.versao = :v
+      AND (EXISTS (SELECT 1 FROM recuperacao r WHERE r.trecho_id = t.id)
+           OR EXISTS (SELECT 1 FROM citacao c WHERE c.trecho_id = t.id))
+    LIMIT 1
+"""
+
+_ARQUIVAR_VERSAO = (
+    # o histórico do chat (recuperacao, citacao) aponta para estes trechos: ficam, fora da busca
+    """DELETE FROM tabela_codigo WHERE documento_id IN
+       (SELECT id FROM documento_fonte WHERE identificador = :i AND versao = :v)""",
+    """UPDATE trecho SET embedding = NULL, embedding_modelo = NULL WHERE documento_id IN
+       (SELECT id FROM documento_fonte WHERE identificador = :i AND versao = :v)""",
+    """UPDATE documento_fonte SET status = 'substituido',
+       versao = versao || '~' || to_char(now(), 'YYYYMMDDHH24MISS')
+       WHERE identificador = :i AND versao = :v""",
+)
+
+
 def _apagar_versao(conn: Connection, versao: str) -> None:
-    for sql in _APAGAR_VERSAO:
-        conn.execute(text(sql), {"i": IDENTIFICADOR, "v": versao})
+    """Substitui a versão: apaga, ou arquiva quando conversas já citaram os trechos dela."""
+    p = {"i": IDENTIFICADOR, "v": versao}
+    referenciada = conn.execute(text(_REFERENCIADA), p).first() is not None
+    for sql in _ARQUIVAR_VERSAO if referenciada else _APAGAR_VERSAO:
+        conn.execute(text(sql), p)
 
 
 def _trecho(

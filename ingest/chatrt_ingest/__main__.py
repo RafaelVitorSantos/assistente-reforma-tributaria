@@ -6,6 +6,8 @@
     python -m chatrt_ingest corpus            # ingere o corpus inicial na ordem certa e embute
     python -m chatrt_ingest ingerir-nt [--nt 2025.002 ...]  # todas as versões, do Portal NF-e
     python -m chatrt_ingest ingerir-avisos [--arquivo pagina.html]  # avisos do Portal DF-e
+    python -m chatrt_ingest coletar [--origem manual]  # um ciclo de coleta (Fase 4)
+    python -m chatrt_ingest agendador [--hora 4]  # laço do contêiner coletor
 
 Lê DATABASE_URL / EMBEDDING_* / VOYAGE_API_KEY do .env (app.config).
 """
@@ -110,7 +112,13 @@ def cmd_ingerir(args: argparse.Namespace) -> None:
         conteudo = Path(args.arquivo).read_bytes() if args.arquivo else baixar(f.url)
         salvar_bruto(f.slug, conteudo)
         compilado = baixar(f.url_compilado) if (f.url_compilado and not args.arquivo) else None
-        r = ingerir_lei(engine, f, conteudo, origem="manual", conteudo_compilado=compilado)
+        r = ingerir_lei(
+            engine,
+            f,
+            conteudo,
+            origem=getattr(args, "origem", "manual"),
+            conteudo_compilado=compilado,
+        )
         print(
             f"{f.identificador}: {r.status} | documento {r.documento_id} | {r.trechos} trechos | "
             f"{len(r.avisos)} avisos | log {r.log_id}"
@@ -159,7 +167,7 @@ def cmd_ingerir_nt(args: argparse.Namespace) -> None:
         if not versoes:
             print(f"NT {numero}: nenhuma versão encontrada no portal")
             continue
-        r = ingerir_nt(engine, fonte, versoes)
+        r = ingerir_nt(engine, fonte, versoes, origem=getattr(args, "origem", "manual"))
         print(
             f"NT {numero}: {len(versoes)} versões | novas {r.versoes_novas} | já existentes "
             f"{len(r.versoes_existentes)} | avisos {r.avisos[:5]}"
@@ -324,6 +332,24 @@ def cmd_avaliar_chat(args: argparse.Namespace) -> None:
         sys.exit(1)  # citação alucinada é falha grave (PROMPT.md)
 
 
+def cmd_coletar(args: argparse.Namespace) -> None:
+    from chatrt_ingest.coletor import coletar
+
+    resultados = coletar(_engine(), args.origem)
+    for r in resultados:
+        print(f"{r.passo}: {r.status} ({r.documentos_novos} documentos novos) {r.mensagem or ''}")
+        for c in r.curadoria:
+            print(f"   curadoria pendente: {c}")
+    if any(r.status == "falha" for r in resultados):
+        sys.exit(1)
+
+
+def cmd_agendador(args: argparse.Namespace) -> None:
+    from chatrt_ingest.coletor import agendador
+
+    agendador(_engine(), args.hora)
+
+
 def cmd_embutir(args: argparse.Namespace) -> None:
     provider = criar_provider(get_settings())
     if getattr(args, "semear_cache", False):
@@ -366,6 +392,12 @@ def main(argv: list[str] | None = None) -> None:
     av = sub.add_parser("avaliar-busca", help="eval de recuperação (acerto@k, MRR, latência)")
     av.add_argument("--reranker", action="store_true", help="mede também com o cross-encoder")
     av.add_argument("--k", type=int, default=10)
+    co = sub.add_parser(
+        "coletar", help="um ciclo de coleta: leis, NTs, tabelas, avisos, embeddings"
+    )
+    co.add_argument("--origem", choices=["agendada", "manual"], default="manual")
+    ag = sub.add_parser("agendador", help="laço do coletor: coleta diária + pedidos da tela admin")
+    ag.add_argument("--hora", type=int, default=4, help="hora da coleta diária (Brasília)")
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
     ac = sub.add_parser("avaliar-chat", help="eval do LLM: citação, abstenção, alucinação (custa)")
     ac.add_argument("--ids", nargs="*", help="só estas perguntas (rt-001 …)")
@@ -413,6 +445,10 @@ def main(argv: list[str] | None = None) -> None:
         cmd_precedencia_nt(args)
     elif args.cmd == "avaliar-chat":
         cmd_avaliar_chat(args)
+    elif args.cmd == "coletar":
+        cmd_coletar(args)
+    elif args.cmd == "agendador":
+        cmd_agendador(args)
     elif args.cmd == "ingerir-avisos":
         cmd_ingerir_avisos(args)
     elif args.cmd == "ingerir-atos":

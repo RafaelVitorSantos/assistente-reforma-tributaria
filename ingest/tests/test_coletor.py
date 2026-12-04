@@ -1,0 +1,122 @@
+"""Coletor: status por efeito, falha isolada, coleta diária devida e pedido manual."""
+
+from datetime import datetime
+
+import pytest
+from sqlalchemy import Engine, text
+
+from chatrt_ingest import coletor
+from chatrt_ingest.coletor import BRASILIA, ResultadoPasso
+
+
+def _doc(engine: Engine, ident: str) -> None:
+    with engine.begin() as c:
+        c.execute(
+            text("""INSERT INTO documento_fonte (tipo, identificador, versao, orgao, url_oficial,
+                hash_conteudo) VALUES ('lc', :i, 'v', 'X', 'https://x', :h)"""),
+            {"i": ident, "h": "a" * 64},
+        )
+
+
+@pytest.fixture
+def banco(banco_limpo: Engine) -> Engine:
+    with banco_limpo.begin() as c:
+        c.execute(text("TRUNCATE coleta_pedido RESTART IDENTITY"))
+    return banco_limpo
+
+
+def test_passos_com_novidade_sem_novidade_e_falha_isolada(
+    banco: Engine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def com_novidade(_o: str) -> list[str]:
+        _doc(banco, "LC NOVA")
+        print("ingeri uma lei nova")
+        return ["NT 2026.099 sem configuração"]
+
+    def sem_novidade(_o: str) -> None:
+        print("nada mudou")
+
+    def falha(_o: str) -> None:
+        raise RuntimeError("portal fora do ar")
+
+    monkeypatch.setattr(
+        coletor,
+        "PASSOS",
+        [
+            ("leis", com_novidade),
+            ("nts", sem_novidade),
+            ("tabelas", falha),
+            ("avisos", sem_novidade),
+        ],
+    )
+    res = coletor.coletar(banco, "manual")
+    assert [(r.passo, r.status) for r in res] == [
+        ("leis", "sucesso"),
+        ("nts", "sem_novidade"),
+        ("tabelas", "falha"),  # a falha de um passo não derruba os seguintes
+        ("avisos", "sem_novidade"),
+    ]
+    assert res[0].curadoria == ["NT 2026.099 sem configuração"] and res[0].documentos_novos == 1
+    assert "RuntimeError: portal fora do ar" in (res[2].mensagem or "")
+    with banco.connect() as c:
+        linhas = c.execute(
+            text("SELECT fonte, origem, status, detalhes FROM ingestao_log ORDER BY id")
+        ).all()
+    assert [(x.fonte, x.origem, x.status) for x in linhas] == [
+        ("coletor:leis", "manual", "sucesso"),
+        ("coletor:nts", "manual", "sem_novidade"),
+        ("coletor:tabelas", "manual", "falha"),
+        ("coletor:avisos", "manual", "sem_novidade"),
+    ]
+    assert "ingeri uma lei nova" in linhas[0].detalhes["saida"]
+    assert linhas[0].detalhes["curadoria_pendente"] == ["NT 2026.099 sem configuração"]
+
+
+def test_coleta_diaria_so_depois_da_hora_e_uma_vez(banco: Engine) -> None:
+    antes = datetime(2026, 12, 4, 3, 0, tzinfo=BRASILIA)
+    depois = datetime(2026, 12, 4, 4, 30, tzinfo=BRASILIA)
+    assert coletor.devida(banco, 4, antes) is False
+    assert coletor.devida(banco, 4, depois) is True
+    with banco.begin() as c:
+        c.execute(
+            text("""INSERT INTO ingestao_log (origem, fonte, iniciado_em)
+                    VALUES ('agendada', 'coletor:leis', :t)"""),
+            {"t": depois},
+        )
+    assert coletor.devida(banco, 4, depois) is False  # já rodou hoje
+    assert coletor.devida(banco, 4, datetime(2026, 12, 5, 4, 30, tzinfo=BRASILIA)) is True
+    assert coletor.proxima_execucao(4, antes).isoformat() == "2026-12-04"
+    assert coletor.proxima_execucao(4, depois).isoformat() == "2026-12-05"
+
+
+def test_pedido_manual_pega_um_por_vez_e_conclui(banco: Engine) -> None:
+    assert coletor.pedido_pendente(banco) is None
+    with banco.begin() as c:
+        c.execute(text("INSERT INTO coleta_pedido DEFAULT VALUES"))
+    # só um pedido aberto por vez (índice único parcial)
+    with pytest.raises(Exception, match="coleta_pedido_aberto_idx"), banco.begin() as c:
+        c.execute(text("INSERT INTO coleta_pedido DEFAULT VALUES"))
+    pid = coletor.pedido_pendente(banco)
+    assert pid is not None and coletor.pedido_pendente(banco) is None
+    coletor.concluir_pedido(banco, pid, [ResultadoPasso("leis", "falha")])
+    with banco.connect() as c:
+        assert c.execute(text("SELECT status FROM coleta_pedido")).scalar_one() == "falha"
+
+
+def test_curadoria_de_nt_so_das_recentes(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import date
+
+    from chatrt_ingest.fontes import portal_nfe
+
+    itens = [
+        portal_nfe.ItemPortal("2014.002", "1.0", date(2014, 5, 1), "u", True, "NT antiga"),
+        portal_nfe.ItemPortal("2026.099", "1.0", date(2026, 11, 20), "u", True, "NT nova"),
+        portal_nfe.ItemPortal("2026.005", "1.0", date(2026, 10, 30), "u", True, "já configurada"),
+        portal_nfe.ItemPortal("2026.098", "1.0", date(2026, 10, 1), "u", False, "fora de vigor"),
+    ]
+    monkeypatch.setattr(portal_nfe.PortalNFe, "listar", lambda *_a, **_k: itens)
+    import chatrt_ingest.__main__ as cli
+
+    monkeypatch.setattr(cli, "cmd_ingerir_nt", lambda _args: None)
+    pendentes = coletor._passo_nts("manual")
+    assert len(pendentes) == 1 and "NT 2026.099" in pendentes[0]

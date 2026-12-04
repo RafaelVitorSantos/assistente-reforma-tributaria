@@ -80,3 +80,58 @@ def test_checagem_de_data_para_a_ingestao(banco_limpo: Engine) -> None:
         ).one()
         assert log.status == "falha" and "checagem de data" in log.mensagem
         assert c.execute(text("SELECT count(*) FROM tabela_codigo")).scalar() == 0
+
+
+def test_reingestao_arquiva_versao_citada_pelo_chat(banco_limpo: Engine) -> None:
+    ingerir_tabelas(banco_limpo, _item(date(2026, 6, 22)), PDF, CLASSIFICACAO, CREDITO)
+    with banco_limpo.begin() as c:
+        trecho = c.execute(text("SELECT id FROM trecho LIMIT 1")).scalar_one()
+        conversa = c.execute(text("INSERT INTO conversa DEFAULT VALUES RETURNING id")).scalar_one()
+        msg = c.execute(
+            text("""INSERT INTO mensagem (conversa_id, papel, conteudo, data_referencia)
+                    VALUES (:c, 'assistant', 'x', '2026-12-04') RETURNING id"""),
+            {"c": conversa},
+        ).scalar_one()
+        c.execute(
+            text(
+                "INSERT INTO citacao (mensagem_id, marcador, trecho_id, valida)"
+                " VALUES (:m, 'fonte:1', :t, true)"
+            ),
+            {"m": msg, "t": trecho},
+        )
+    # conteúdo novo na mesma versão do IT: a versão citada é arquivada, não apagada
+    r = ingerir_tabelas(
+        banco_limpo, _item(date(2026, 6, 22)), PDF + b"%novo", CLASSIFICACAO, CREDITO
+    )
+    assert not r.pulado
+    with banco_limpo.connect() as c:
+        docs = c.execute(
+            text(
+                "SELECT versao, status FROM documento_fonte"
+                " WHERE identificador = 'IT 2025.002' ORDER BY id"
+            )
+        ).all()
+        assert docs[0].versao.startswith("1.71~") and docs[0].status == "substituido"
+        assert (docs[1].versao, docs[1].status) == ("1.71", "ativo")
+        assert (
+            c.execute(
+                text("SELECT count(*) FROM citacao WHERE trecho_id = :t"), {"t": trecho}
+            ).scalar_one()
+            == 1
+        )
+        # a busca só vê a versão ativa: nenhum código da versão arquivada
+        assert (
+            c.execute(
+                text("""SELECT count(*) FROM tabela_codigo tc
+                    JOIN documento_fonte d ON d.id = tc.documento_id
+                    WHERE d.status = 'substituido'""")
+            ).scalar_one()
+            == 0
+        )
+
+
+def test_hash_ignora_ruido_do_html(banco_limpo: Engine) -> None:
+    ingerir_tabelas(banco_limpo, _item(date(2026, 6, 22)), PDF, CLASSIFICACAO, CREDITO)
+    ruido = CLASSIFICACAO.replace("</body>", "<!-- token 9f3a1c --></body>")
+    assert ruido != CLASSIFICACAO
+    assert ingerir_tabelas(banco_limpo, _item(date(2026, 6, 22)), PDF, ruido, CREDITO).pulado

@@ -116,6 +116,15 @@ api/.venv/bin/python -m chatrt_ingest conferir-eval       # fontes do eval x bas
 Datas de efeito por dispositivo: `ingest/chatrt_ingest/vigencia/dados/*.yaml` (revisar e marcar
 `validado: true`). Decisões em [docs/adr/0008](docs/adr/0008-pipeline-de-ingestao-de-leis.md).
 
+## Coletor e tela de ingestão
+
+O contêiner `coletor` (sobe com `docker compose up -d`) consulta as fontes oficiais todo dia depois
+das 04:00 (Brasília; `COLETOR_HORA`): leis, NTs, tabelas, avisos do Portal DF-e e embeddings. Cria
+versão nova só quando o conteúdo muda. Em **Ingestão** (`/admin/ingestao`) você vê o log, a próxima
+coleta, o que pede decisão (curadoria pendente) e pode pedir uma coleta com **Atualizar agora**.
+Para exigir senha nesse botão, defina `ADMIN_TOKEN` no `.env`. Detalhes: [ADR
+0023](docs/adr/0023-coletor-e-tela-admin.md).
+
 ## Embeddings
 
 Padrão: **BGE-M3 local** (`EMBEDDING_PROVIDER=bge_m3`, 1024 dimensões), **sem chave** e sem enviar as

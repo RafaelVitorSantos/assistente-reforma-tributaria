@@ -71,6 +71,8 @@ def test_tabelas_criadas(conn: Connection) -> None:
         "tabela_codigo",
         "embedding_cache",
         "aviso_efeito",
+        "analise_xml",
+        "coleta_pedido",
     } <= tabelas
 
 
