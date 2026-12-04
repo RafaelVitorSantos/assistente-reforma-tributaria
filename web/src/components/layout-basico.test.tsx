@@ -24,10 +24,12 @@ describe("ThemeToggle", () => {
         <ThemeToggle />
       </ThemeProvider>,
     );
-    const botao = screen.getByRole("button", { name: "Ativar modo escuro" });
+    // o tema padrão é o escuro; o botão oferece o claro
+    const botao = screen.getByRole("button", { name: "Ativar modo claro" });
+    expect(document.documentElement).toHaveClass("dark");
     botao.focus();
     await user.keyboard("{Enter}");
-    expect(screen.getByRole("button", { name: "Ativar modo claro" })).toBeInTheDocument();
-    expect(document.documentElement).toHaveClass("dark");
+    expect(screen.getByRole("button", { name: "Ativar modo escuro" })).toBeInTheDocument();
+    expect(document.documentElement).not.toHaveClass("dark");
   });
 });

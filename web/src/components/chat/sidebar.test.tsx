@@ -2,9 +2,10 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ListaConversas } from "./lista-conversas";
+import { agruparConversas, Sidebar, type ConversaResumo } from "./sidebar";
 
 const push = vi.fn();
+vi.mock("@/components/theme-toggle", () => ({ ThemeToggle: () => null }));
 let busca = new URLSearchParams();
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push }),
@@ -22,7 +23,7 @@ function conversas() {
   ];
 }
 
-describe("ListaConversas", () => {
+describe("Sidebar", () => {
   const chamadas: { url: string; method: string; body?: string }[] = [];
 
   beforeEach(() => {
@@ -41,17 +42,31 @@ describe("ListaConversas", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("lista as conversas e marca a aberta", async () => {
-    render(<ListaConversas />);
+    render(<Sidebar aberta={false} recolhida={false} aoFechar={() => {}} aoRecolher={() => {}} />);
     expect(await screen.findByText("Alíquota da CBS")).toBeInTheDocument();
     expect(screen.getByText("NFC-e do Simples").closest("button")).toHaveAttribute("aria-current", "page");
     await userEvent.click(screen.getByText("Alíquota da CBS"));
     expect(push).toHaveBeenCalledWith(`/?c=${B}`);
   });
 
-  it("renomeia pelo teclado", async () => {
-    render(<ListaConversas />);
+  it("busca nos títulos e avisa quando nada confere", async () => {
+    render(<Sidebar aberta={false} recolhida={false} aoFechar={() => {}} aoRecolher={() => {}} />);
     await screen.findByText("Alíquota da CBS");
-    await userEvent.click(screen.getByRole("button", { name: "Renomear a conversa Alíquota da CBS" }));
+    await userEvent.click(screen.getByRole("button", { name: "Buscar conversas" }));
+    const campo = screen.getByLabelText("Buscar nos títulos das conversas");
+    await userEvent.type(campo, "simples");
+    expect(screen.queryByText("Alíquota da CBS")).not.toBeInTheDocument();
+    expect(screen.getByText("NFC-e do Simples")).toBeInTheDocument();
+    await userEvent.clear(campo);
+    await userEvent.type(campo, "zzz");
+    expect(screen.getByText(/Nenhuma conversa com/)).toBeInTheDocument();
+  });
+
+  it("renomeia pelo teclado", async () => {
+    render(<Sidebar aberta={false} recolhida={false} aoFechar={() => {}} aoRecolher={() => {}} />);
+    await screen.findByText("Alíquota da CBS");
+    await userEvent.click(screen.getByRole("button", { name: "Opções da conversa Alíquota da CBS" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Renomear" }));
     const campo = screen.getByLabelText("Novo título da conversa");
     await userEvent.clear(campo);
     await userEvent.type(campo, "CBS 2026{Enter}");
@@ -62,13 +77,37 @@ describe("ListaConversas", () => {
   });
 
   it("pede confirmação antes de apagar e volta ao início se era a aberta", async () => {
-    render(<ListaConversas />);
+    render(<Sidebar aberta={false} recolhida={false} aoFechar={() => {}} aoRecolher={() => {}} />);
     await screen.findByText("NFC-e do Simples");
-    await userEvent.click(screen.getByRole("button", { name: "Apagar a conversa NFC-e do Simples" }));
+    await userEvent.click(screen.getByRole("button", { name: "Opções da conversa NFC-e do Simples" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Excluir" }));
     expect(chamadas.some((c) => c.method === "DELETE")).toBe(false);
-    await userEvent.click(screen.getByRole("button", { name: "Apagar" }));
+    await userEvent.click(screen.getByRole("button", { name: /^Excluir$/ }));
     await waitFor(() => expect(screen.queryByText("NFC-e do Simples")).not.toBeInTheDocument());
     expect(chamadas.find((c) => c.method === "DELETE")?.url).toBe(`/api/conversas/${A}`);
     expect(push).toHaveBeenCalledWith("/");
+  });
+});
+
+describe("agruparConversas", () => {
+  const agora = new Date(2026, 11, 4, 15, 0); // 04/12/2026 15:00
+  const c = (id: string, d: Date): ConversaResumo => ({ id, titulo: id, atualizado_em: d.toISOString(), mensagens: 2 });
+
+  it("separa Hoje, Últimos 7 dias e Mais antigos e omite grupo vazio", () => {
+    const g = agruparConversas(
+      [
+        c("hoje-cedo", new Date(2026, 11, 4, 0, 5)),
+        c("ontem", new Date(2026, 11, 3, 23, 59)),
+        c("seis-dias", new Date(2026, 10, 28, 12, 0)),
+        c("antiga", new Date(2026, 10, 1, 12, 0)),
+      ],
+      agora,
+    );
+    expect(g.map((x) => [x.titulo, x.itens.map((i) => i.id)])).toEqual([
+      ["Hoje", ["hoje-cedo"]],
+      ["Últimos 7 dias", ["ontem", "seis-dias"]],
+      ["Mais antigos", ["antiga"]],
+    ]);
+    expect(agruparConversas([c("a", new Date(2026, 11, 4, 9, 0))], agora).map((x) => x.titulo)).toEqual(["Hoje"]);
   });
 });
