@@ -90,7 +90,7 @@ function CartaoFonte({ fonte }: { fonte: Fonte }) {
         </span>
       </div>
       {fonte.titulo && <p className="mt-1 text-sm text-muted-foreground">{fonte.titulo}</p>}
-      <div className="mt-3 overflow-x-auto">
+      <div className="relative mt-3 overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="text-left text-xs text-muted-foreground">

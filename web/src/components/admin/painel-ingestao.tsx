@@ -178,7 +178,7 @@ export function PainelIngestao() {
         {!dados ? (
           <p role="status" className="text-sm text-muted-foreground">Carregando…</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="relative overflow-x-auto rounded-lg border">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">

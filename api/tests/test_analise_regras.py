@@ -190,3 +190,36 @@ def test_mascara_de_documentos() -> None:
     assert mascarar_documento("12345678909") == "***.456.***-**"
     d = ler(MODELO.encode())
     assert d.emitente == "12.345.***/****-**" and "98765432" not in d.destinatario
+
+
+@pytest.mark.parametrize(
+    "valor", ["1e308", "NaN", "Infinity", "-Infinity", "sNaN", "1e16", "abc", ""]
+)
+def test_valor_absurdo_ou_ilegivel_nao_derruba_a_analise(valor: str) -> None:
+    xml = troca("<vBC>1000.00</vBC><gIBSUF>", f"<vBC>{valor}</vBC><gIBSUF>")
+    r.aplicar(ler(xml.encode()), TABELAS)  # não levanta
+
+
+def test_valor_normal_continua_lido() -> None:
+    assert ler(MODELO.encode()).itens[0].ibscbs.dec("gIBSCBS/vBC") == 1000  # type: ignore[union-attr]
+
+
+def test_nitem_e_numeros_ilegiveis_nao_derrubam() -> None:
+    doc = ler(MODELO.replace('nItem="1"', 'nItem="x"').encode())
+    assert [i.n for i in doc.itens] == [1]  # sem nItem legível, vale a ordem
+    doc = ler(
+        MODELO.replace("<CRT>3</CRT>", "<CRT>²</CRT>").replace("<finNFe>1", "<finNFe>٣").encode()
+    )
+    assert doc.crt is None
+
+
+def test_estrutura_abusiva_e_recusada_antes_do_xsd() -> None:
+    muitos = MODELO.replace(
+        "<infNFe ", "<infNFe " + " ".join(f'a{i}="1"' for i in range(50)) + " ", 1
+    )
+    with pytest.raises(ErroXml, match="atributos"):
+        ler(muitos.encode())
+    fundo = "<a>" * 100 + "</a>" * 100
+    with pytest.raises(ErroXml):
+        ler(fundo.encode())
+    assert ler(MODELO.encode()).modelo == 55  # o documento normal passa

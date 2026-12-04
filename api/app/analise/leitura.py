@@ -16,6 +16,18 @@ from lxml import etree
 
 NS = "http://www.portalfiscal.inf.br/nfe"
 MAX_BYTES = 5 * 1024 * 1024
+# Limites de estrutura: o XML vem do usuário e a validação pelo XSD cresce muito mais que
+# linearmente com atributos estranhos (5000 atributos num elemento seguraram a CPU por minutos).
+# Uma NF-e de verdade tem no máximo ~6 atributos por elemento e profundidade ~15.
+MAX_ATRIBUTOS = 20
+MAX_PROFUNDIDADE = 60
+MAX_ELEMENTOS = 250_000
+LIMITE_VALOR = Decimal("1e15")  # acima disso o campo é tratado como ilegível
+
+
+def _inteiro(txt: str | None) -> int | None:
+    """Inteiro ASCII ou None (str.isdigit aceita "²", que int() recusa)."""
+    return int(txt) if txt and txt.isascii() and txt.isdigit() else None
 
 
 class ErroXml(ValueError):
@@ -51,9 +63,11 @@ class No:
         if t is None:
             return None
         try:
-            return Decimal(t)
+            v = Decimal(t)
         except InvalidOperation:
             return None
+        # NaN, Infinity e números absurdos (1e308) quebrariam a aritmética das regras
+        return v if v.is_finite() and abs(v) <= LIMITE_VALOR else None
 
 
 @dataclass
@@ -110,6 +124,22 @@ def _data(txt: str | None) -> date | None:
         return None
 
 
+def _conferir_estrutura(raiz: Any) -> None:
+    """Recusa estrutura fora do que uma NF-e tem (antes do XSD, que é o passo caro)."""
+    total = 0
+    pilha = [(raiz, 1)]
+    while pilha:
+        el, nivel = pilha.pop()
+        total += 1
+        if nivel > MAX_PROFUNDIDADE:
+            raise ErroXml(f"XML com mais de {MAX_PROFUNDIDADE} níveis de aninhamento")
+        if len(el.attrib) > MAX_ATRIBUTOS:
+            raise ErroXml(f"elemento com mais de {MAX_ATRIBUTOS} atributos (NF-e não tem isso)")
+        if total > MAX_ELEMENTOS:
+            raise ErroXml(f"XML com mais de {MAX_ELEMENTOS} elementos")
+        pilha.extend((f, nivel + 1) for f in el if isinstance(f.tag, str))
+
+
 def ler(conteudo: bytes) -> Documento:
     if not conteudo or not conteudo.strip():
         raise ErroXml("o arquivo está vazio")
@@ -124,6 +154,7 @@ def ler(conteudo: bytes) -> Documento:
         raiz = etree.fromstring(conteudo, parser)
     except etree.XMLSyntaxError as exc:
         raise ErroXml(f"XML mal formado: {str(exc)[:160]}") from exc
+    _conferir_estrutura(raiz)
     nfe = raiz if etree.QName(raiz).localname == "NFe" else raiz.find(_q("NFe"))
     if nfe is None or etree.QName(nfe).namespace != NS:
         raise ErroXml("não é uma NF-e/NFC-e (elemento NFe do namespace da NF-e não encontrado)")
@@ -140,9 +171,9 @@ def ler(conteudo: bytes) -> Documento:
         modelo=int(modelo),
         versao_leiaute=inf.get("versao", ""),
         chave=(inf.get("Id") or "").removeprefix("NFe"),
-        crt=int(c) if (c := no.txt("emit/CRT")) and c.isdigit() else None,
+        crt=_inteiro(no.txt("emit/CRT")),
         data_emissao=_data(no.txt("ide/dhEmi")),
-        finalidade=int(f) if (f := no.txt("ide/finNFe")) and f.isdigit() else None,
+        finalidade=_inteiro(no.txt("ide/finNFe")),
         uf=no.txt("emit/enderEmit/UF"),
         emitente=mascarar_documento(no.txt("emit/CNPJ") or no.txt("emit/CPF")),
         destinatario=mascarar_documento(
@@ -153,7 +184,7 @@ def ler(conteudo: bytes) -> Documento:
         raiz=nfe,
     )
     for det in no.todos("det"):
-        n = int(det.el.get("nItem", "0") or 0)
+        n = _inteiro(det.el.get("nItem")) or len(doc.itens) + 1  # nItem ausente/ilegível: ordem
         doc.itens.append(
             Item(
                 n=n,
