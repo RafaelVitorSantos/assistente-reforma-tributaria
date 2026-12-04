@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { PainelDocumento } from "@/components/chat/painel-documento";
+import { avisarConversasAtualizadas } from "@/components/chat/lista-conversas";
 import { PainelFonte } from "@/components/chat/painel-fonte";
 import { Resposta } from "@/components/chat/resposta";
 import { Button } from "@/components/ui/button";
@@ -107,9 +108,25 @@ export function Chat() {
   const fimDaLista = useRef<HTMLDivElement | null>(null);
   const gerando = mensagens.at(-1)?.estado === "gerando";
 
+  // a lista lateral levou a URL para "/" (nova conversa ou conversa apagada): zera a tela
+  const urlAnterior = useRef(conversaDaUrl);
+  useEffect(() => {
+    if (urlAnterior.current && !conversaDaUrl) {
+      controle.current?.abort();
+      setMensagens([]);
+      setConversaId(null);
+      setFonteAberta(null);
+      setErroCarga(null);
+    }
+    urlAnterior.current = conversaDaUrl;
+  }, [conversaDaUrl]);
+
   // conversa salva (?c=uuid): recarrega o histórico com as citações válidas
   useEffect(() => {
     if (!conversaDaUrl || conversaDaUrl === conversaId) return;
+    controle.current?.abort(); // trocar de conversa interrompe a resposta em andamento
+    setFonteAberta(null);
+    setErroCarga(null);
     const ctrl = new AbortController();
     fetch(`/api/conversas/${conversaDaUrl}`, { signal: ctrl.signal })
       .then(async (r) => {
@@ -165,12 +182,14 @@ export function Chat() {
             if (e.tipo === "inicio" && e.conversa_id !== conversaId) {
               setConversaId(e.conversa_id);
               router.replace(`${pathname}?c=${e.conversa_id}`, { scroll: false });
+              avisarConversasAtualizadas();
             }
             atualizarUltima((m) => aplicarEvento(m, e));
           },
           ctrl.signal,
         );
         atualizarUltima((m) => (m.estado === "gerando" ? { ...m, estado: "pronta" } : m));
+        avisarConversasAtualizadas();
       } catch (e) {
         if (ctrl.signal.aborted) {
           atualizarUltima((m) => ({ ...m, estado: "interrompida" }));

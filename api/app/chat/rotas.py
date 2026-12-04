@@ -155,6 +155,78 @@ async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
     )
 
 
+class RenomearConversa(BaseModel):
+    titulo: str = Field(min_length=1, max_length=120)
+
+    @field_validator("titulo")
+    @classmethod
+    def _sem_espacos(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v:
+            raise ValueError("título vazio")
+        return v
+
+
+@router.get("/conversas")
+async def listar_conversas(request: Request, limite: int = 100) -> list[dict[str, Any]]:
+    """Conversas mais recentes primeiro. As do eval (título "[eval …]") ficam de fora."""
+    sm = request.app.state.sessionmaker
+    async with sm() as s:
+        linhas = (
+            await s.execute(
+                text("""SELECT c.id, c.titulo, c.criado_em, c.atualizado_em,
+                               (SELECT count(*) FROM mensagem m
+                                WHERE m.conversa_id = c.id) AS mensagens
+                        FROM conversa c
+                        WHERE coalesce(c.titulo, '') NOT LIKE '[eval%'
+                        ORDER BY c.atualizado_em DESC, c.criado_em DESC
+                        LIMIT :n"""),
+                {"n": max(1, min(limite, 500))},
+            )
+        ).all()
+    return [
+        {
+            "id": r.id,
+            "titulo": r.titulo or "Sem título",
+            "criado_em": r.criado_em,
+            "atualizado_em": r.atualizado_em,
+            "mensagens": r.mensagens,
+        }
+        for r in linhas
+    ]
+
+
+@router.patch("/conversas/{conversa_id}")
+async def renomear_conversa(
+    conversa_id: UUID, corpo: RenomearConversa, request: Request
+) -> dict[str, Any]:
+    sm = request.app.state.sessionmaker
+    async with sm() as s, s.begin():
+        linha = (
+            await s.execute(
+                text("UPDATE conversa SET titulo = :t WHERE id = :c RETURNING id, titulo"),
+                {"t": corpo.titulo, "c": conversa_id},
+            )
+        ).first()
+    if linha is None:
+        raise HTTPException(404, "conversa não encontrada")
+    return {"id": linha.id, "titulo": linha.titulo}
+
+
+@router.delete("/conversas/{conversa_id}", status_code=204)
+async def apagar_conversa(conversa_id: UUID, request: Request) -> None:
+    """Apaga a conversa com as mensagens, recuperações e citações (ON DELETE CASCADE)."""
+    sm = request.app.state.sessionmaker
+    async with sm() as s, s.begin():
+        apagadas = (
+            await s.execute(
+                text("DELETE FROM conversa WHERE id = :c RETURNING id"), {"c": conversa_id}
+            )
+        ).first()
+    if apagadas is None:
+        raise HTTPException(404, "conversa não encontrada")
+
+
 @router.get("/conversas/{conversa_id}")
 async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
     sm = request.app.state.sessionmaker
