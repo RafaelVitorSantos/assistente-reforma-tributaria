@@ -10,8 +10,8 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36})$/,
-  POST: /^(chat|xml\/analisar)$/,
+  GET: /^(conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36}|admin\/ingestao)$/,
+  POST: /^(chat|xml\/analisar|admin\/coleta)$/,
 };
 
 const LIMITE_UPLOAD = 6 * 1024 * 1024; // 5 MB do XML + o envelope do multipart
@@ -33,6 +33,10 @@ async function repassar(req: NextRequest, caminho: string[]): Promise<Response> 
       headers: {
         "content-type": upload ? (req.headers.get("content-type") ?? "") : "application/json",
         accept: req.headers.get("accept") ?? "*/*",
+        // token de administração: vem do ambiente do servidor Next, nunca do navegador
+        ...(rota === "admin/coleta" && process.env.ADMIN_TOKEN
+          ? { "x-admin-token": process.env.ADMIN_TOKEN }
+          : {}),
       },
       body: req.method !== "POST" ? undefined : upload ? await req.arrayBuffer() : await req.text(),
       signal: req.signal,

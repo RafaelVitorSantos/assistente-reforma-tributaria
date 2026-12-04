@@ -50,6 +50,10 @@ class Settings(BaseSettings):
         True  # carrega o BGE-M3 na subida (evita ~2 min na 1ª busca)
     )
 
+    # Fase 4: tela admin da ingestão. ADMIN_TOKEN vazio = sem autenticação (uso pessoal local).
+    admin_token: SecretStr | None = None
+    coletor_hora: int = 4  # coleta diária, hora de Brasília
+
     cors_origins: list[str] = ["http://localhost:3001"]
 
 

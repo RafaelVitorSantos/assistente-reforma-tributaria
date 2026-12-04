@@ -45,6 +45,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               <Link href="/fontes" className="text-muted-foreground hover:text-foreground">
                 Fontes
               </Link>
+              <Link href="/admin/ingestao" className="text-muted-foreground hover:text-foreground">
+                Ingestão
+              </Link>
             </nav>
             <ThemeToggle />
           </header>

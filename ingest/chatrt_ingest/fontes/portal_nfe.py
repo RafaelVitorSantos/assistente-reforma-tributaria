@@ -17,6 +17,8 @@ import urllib.request
 from dataclasses import dataclass
 from datetime import date
 
+from chatrt_ingest.fontes.tls import contexto
+
 BASE = "https://www.nfe.fazenda.gov.br/portal/"
 LISTA_NOTAS_TECNICAS = "04BIflQt1aY="
 LISTA_INFORMES_TECNICOS = "hXzemuyNHW4="
@@ -89,7 +91,8 @@ def chave_versao(versao: str) -> tuple[int, int, str]:
 class PortalNFe:
     def __init__(self, timeout: float = 120.0) -> None:
         self._opener = urllib.request.build_opener(
-            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar())
+            urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()),
+            urllib.request.HTTPSHandler(context=contexto()),
         )
         self._opener.addheaders = [("User-Agent", UA)]
         self._timeout = timeout

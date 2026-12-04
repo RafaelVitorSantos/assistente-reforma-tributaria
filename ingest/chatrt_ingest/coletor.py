@@ -1,0 +1,244 @@
+"""Coletor das fontes oficiais (Fase 4; PROMPT.md RF5; ADR 0023).
+
+Um ciclo de coleta roda, nesta ordem: leis (Planalto), NTs (Portal NF-e), tabelas (IT 2025.002),
+avisos (Portal DF-e) e embeddings pendentes. Cada passo grava uma linha em `ingestao_log`
+(`fonte = 'coletor:<passo>'`) com o status, o que mudou e o que pede curadoria.
+
+Novidade é detectada pelo hash do conteúdo, dentro de cada pipeline (nada é sobrescrito: conteúdo
+novo cria versão nova e a anterior vira `substituido`). Aqui só se mede o efeito: se o passo criou
+documentos novos, é `sucesso`; se não, `sem_novidade`.
+
+Não fixa versões: as NTs e os informes vêm da lista atual do portal. Uma NT que o portal lista e que
+não está em `FONTES_NT` aparece em "curadoria pendente": ela precisa de configuração
+(CRTs, histórico) antes de entrar.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import io
+import json
+import logging
+import re
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import Engine, text
+
+log = logging.getLogger(__name__)
+BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
+HORA_PADRAO = 4  # coleta diária às 04:00 de Brasília
+DESDE = date(2025, 1, 1)  # NTs mais antigas não entram na curadoria
+MAX_SAIDA = 6000  # caracteres da saída de cada passo guardados no log
+
+
+@dataclass
+class ResultadoPasso:
+    passo: str
+    status: str  # sucesso | sem_novidade | falha
+    documentos_novos: int = 0
+    mensagem: str | None = None
+    curadoria: list[str] = field(default_factory=list)
+    saida: str = ""
+
+
+def _documentos(engine: Engine) -> int:
+    with engine.connect() as c:
+        return int(c.execute(text("SELECT count(*) FROM documento_fonte")).scalar_one())
+
+
+def _executar(
+    engine: Engine, passo: str, origem: str, fn: Callable[[], list[str] | None]
+) -> ResultadoPasso:
+    """Roda um passo, mede o efeito e grava a linha do log. Uma falha não derruba os outros."""
+    with engine.begin() as c:
+        log_id = int(
+            c.execute(
+                text("INSERT INTO ingestao_log (origem, fonte) VALUES (:o, :f) RETURNING id"),
+                {"o": origem, "f": f"coletor:{passo}"},
+            ).scalar_one()
+        )
+    antes = _documentos(engine)
+    saida = io.StringIO()
+    res = ResultadoPasso(passo, "sucesso")
+    try:
+        with contextlib.redirect_stdout(saida):
+            res.curadoria = list(fn() or [])
+        res.documentos_novos = _documentos(engine) - antes
+        embutidos = re.search(r"embeddings: (\d+) trechos", saida.getvalue())
+        efeito = res.documentos_novos + (int(embutidos.group(1)) if embutidos else 0)
+        res.status = "sucesso" if efeito > 0 else "sem_novidade"
+    except BaseException as exc:  # SystemExit dos comandos também é falha do passo
+        res.status = "falha"
+        res.mensagem = f"{type(exc).__name__}: {exc}"[:1500]
+        log.exception("passo %s falhou", passo)
+    res.saida = saida.getvalue()[-MAX_SAIDA:]
+    with engine.begin() as c:
+        c.execute(
+            text("""UPDATE ingestao_log SET status = :s, finalizado_em = now(), mensagem = :m,
+                    detalhes = CAST(:d AS jsonb) WHERE id = :i"""),
+            {
+                "s": res.status,
+                "m": res.mensagem,
+                "i": log_id,
+                "d": json.dumps(
+                    {
+                        "documentos_novos": res.documentos_novos,
+                        "curadoria_pendente": res.curadoria,
+                        "saida": res.saida,
+                    },
+                    ensure_ascii=False,
+                ),
+            },
+        )
+    return res
+
+
+# ---------------------------------------------------------------- passos
+
+
+def _passo_leis(origem: str) -> list[str] | None:
+    from chatrt_ingest.__main__ import cmd_ingerir
+
+    cmd_ingerir(argparse.Namespace(fonte=None, arquivo=None, origem=origem))
+    return None
+
+
+def _passo_nts(origem: str) -> list[str]:
+    from chatrt_ingest.__main__ import FONTES_NT, cmd_ingerir_nt
+    from chatrt_ingest.fontes.portal_nfe import PortalNFe
+
+    itens = PortalNFe().listar()
+    # só NTs publicadas desde 2025 (o escopo é a reforma tributária): as antigas do portal não
+    # são novidade nem pedem decisão
+    recentes = {i.numero for i in itens if i.vigente and i.publicacao and i.publicacao >= DESDE}
+    novas = sorted(recentes - set(FONTES_NT))
+    cmd_ingerir_nt(argparse.Namespace(nt=None, origem=origem))
+    return [
+        f"NT {n} está no Portal NF-e e não está configurada em FONTES_NT (CRTs, histórico): "
+        "avaliar antes de ingerir"
+        for n in novas
+    ]
+
+
+def _passo_tabelas(_origem: str) -> list[str] | None:
+    from chatrt_ingest.__main__ import cmd_ingerir_tabelas
+
+    cmd_ingerir_tabelas(argparse.Namespace(forcar=False))
+    return None
+
+
+def _passo_avisos(_origem: str) -> list[str]:
+    from chatrt_ingest.__main__ import cmd_ingerir_avisos
+
+    cmd_ingerir_avisos(argparse.Namespace(arquivo=None))
+    # a curadoria pendente sai na saída do comando ("curadoria pendente (…): …")
+    return []
+
+
+def _passo_embeddings(_origem: str) -> list[str] | None:
+    from chatrt_ingest.__main__ import cmd_embutir
+
+    cmd_embutir(argparse.Namespace(lote=256, semear_cache=False))
+    return None
+
+
+PASSOS: list[tuple[str, Callable[[str], list[str] | None]]] = [
+    ("leis", _passo_leis),
+    ("nts", _passo_nts),
+    ("tabelas", _passo_tabelas),
+    ("avisos", _passo_avisos),
+    ("embeddings", _passo_embeddings),
+]
+
+
+def _curadoria_da_saida(res: ResultadoPasso) -> list[str]:
+    return [
+        linha.strip().removeprefix("curadoria pendente (efeito na vigência?): ")
+        for linha in res.saida.splitlines()
+        if "curadoria pendente" in linha
+    ]
+
+
+def coletar(engine: Engine, origem: str = "agendada") -> list[ResultadoPasso]:
+    """Um ciclo completo. Cada passo é independente: se as leis falham, as NTs ainda rodam."""
+    resultados = []
+    for nome, fn in PASSOS:
+        res = _executar(engine, nome, origem, lambda fn=fn: fn(origem))  # type: ignore[misc]
+        if nome == "avisos" and not res.curadoria:
+            res.curadoria = _curadoria_da_saida(res)
+        resultados.append(res)
+        log.info("coleta %s: %s (%d novos)", nome, res.status, res.documentos_novos)
+    return resultados
+
+
+# ---------------------------------------------------------------- agendamento
+
+
+def agora() -> datetime:
+    return datetime.now(BRASILIA)
+
+
+def devida(engine: Engine, hora: int, momento: datetime | None = None) -> bool:
+    """A coleta diária é devida se já passou da hora e ainda não houve ciclo agendado hoje."""
+    momento = momento or agora()
+    if momento.hour < hora:
+        return False
+    inicio_do_dia = momento.replace(hour=0, minute=0, second=0, microsecond=0)
+    with engine.connect() as c:
+        return (
+            c.execute(
+                text("""SELECT 1 FROM ingestao_log WHERE fonte = 'coletor:leis'
+                        AND origem = 'agendada' AND iniciado_em >= :d LIMIT 1"""),
+                {"d": inicio_do_dia},
+            ).first()
+            is None
+        )
+
+
+def pedido_pendente(engine: Engine) -> int | None:
+    with engine.begin() as c:
+        linha = c.execute(
+            text("""UPDATE coleta_pedido SET status = 'em_andamento', iniciado_em = now()
+                    WHERE id = (SELECT id FROM coleta_pedido WHERE status = 'pendente'
+                                ORDER BY id LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    RETURNING id""")
+        ).first()
+    return int(linha.id) if linha else None
+
+
+def concluir_pedido(engine: Engine, pedido_id: int, resultados: list[ResultadoPasso]) -> None:
+    falhou = any(r.status == "falha" for r in resultados)
+    with engine.begin() as c:
+        c.execute(
+            text("""UPDATE coleta_pedido SET status = :s, finalizado_em = now() WHERE id = :i"""),
+            {"s": "falha" if falhou else "concluido", "i": pedido_id},
+        )
+
+
+def agendador(engine: Engine, hora: int = HORA_PADRAO, intervalo: float = 60.0) -> None:
+    """Laço do contêiner `coletor`: pedido manual (a cada minuto) e coleta diária."""
+    log.info("agendador no ar: coleta diária às %02d:00 (Brasília)", hora)
+    # pedidos que ficaram em andamento num desligamento voltam para a fila
+    with engine.begin() as c:
+        c.execute(
+            text("UPDATE coleta_pedido SET status = 'pendente' WHERE status = 'em_andamento'")
+        )
+    while True:
+        try:
+            pedido = pedido_pendente(engine)
+            if pedido is not None:
+                concluir_pedido(engine, pedido, coletar(engine, "manual"))
+            elif devida(engine, hora):
+                coletar(engine, "agendada")
+        except Exception:
+            log.exception("ciclo do agendador falhou")
+        time.sleep(intervalo)
+
+
+def proxima_execucao(hora: int = HORA_PADRAO, momento: datetime | None = None) -> date:
+    momento = momento or agora()
+    return momento.date() if momento.hour < hora else (momento + timedelta(days=1)).date()
