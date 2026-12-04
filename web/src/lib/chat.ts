@@ -56,6 +56,8 @@ export type PedidoChat = {
   mensagem: string;
   data_referencia: string;
   conversa_id?: string | null;
+  /** Substitui o último par pergunta/resposta da conversa (mesmo texto) em vez de acrescentar. */
+  regenerar?: boolean;
 };
 
 export class ErroChat extends Error {

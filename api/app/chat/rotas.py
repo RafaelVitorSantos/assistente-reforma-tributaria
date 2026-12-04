@@ -62,6 +62,7 @@ class PedidoChat(BaseModel):
     mensagem: str = Field(min_length=1, max_length=8000)
     data_referencia: date | None = None  # vazio = hoje (Brasília)
     conversa_id: UUID | None = None
+    regenerar: bool = False  # substitui o último par pergunta/resposta (mesmo texto)
 
     @field_validator("mensagem")
     @classmethod
@@ -160,7 +161,7 @@ async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
     data_ref = pedido.data_referencia or hoje()
     try:
         conversa_id, mid, anteriores = await servico.abrir(
-            pedido.mensagem, data_ref, pedido.conversa_id
+            pedido.mensagem, data_ref, pedido.conversa_id, pedido.regenerar
         )
     except ConversaNaoEncontrada as exc:
         raise HTTPException(404, "conversa não encontrada") from exc

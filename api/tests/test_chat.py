@@ -262,6 +262,50 @@ def test_sem_credencial_do_llm_responde_503_e_entrada_invalida_422(base: Engine)
 
 
 @pytest.mark.integracao
+def test_regenerar_substitui_o_ultimo_turno(cliente_basico: Any) -> None:
+    c, llm, engine = cliente_basico
+
+    def mensagens(cid: str) -> list[tuple[str, str]]:
+        with engine.connect() as conn:
+            return [
+                (r.papel, r.conteudo)
+                for r in conn.execute(
+                    text("SELECT papel, conteudo FROM mensagem WHERE conversa_id = :c ORDER BY id"),
+                    {"c": cid},
+                )
+            ]
+
+    def enviar(texto: str, cid: str | None = None, regenerar: bool = False) -> str:
+        corpo: dict[str, Any] = {"mensagem": texto, "regenerar": regenerar}
+        if cid:
+            corpo["conversa_id"] = cid
+        r = c.post("/chat", json=corpo)
+        assert r.status_code == 200
+        return str(dict(_sse(r.text))["inicio"]["conversa_id"])
+
+    cid = enviar("qual a alíquota de teste da CBS?")
+    enviar("e a do IBS?", cid)
+    antes = mensagens(cid)
+    assert [p for p, _ in antes] == ["user", "assistant", "user", "assistant"]
+
+    # regenerar a última pergunta: continua com 4 mensagens e a pergunta não se repete
+    enviar("e a do IBS?", cid, regenerar=True)
+    depois = mensagens(cid)
+    assert [p for p, _ in depois] == ["user", "assistant", "user", "assistant"]
+    assert [t for p, t in depois if p == "user"] == [
+        "qual a alíquota de teste da CBS?",
+        "e a do IBS?",
+    ]
+    # o LLM viu só uma vez a pergunta regenerada
+    historico = llm.chamadas[-1][1]
+    assert [m.conteudo for m in historico if m.papel == "user"].count("e a do IBS?") == 1
+
+    # texto diferente da última pergunta: a flag não apaga nada, vira turno novo
+    enviar("outra pergunta", cid, regenerar=True)
+    assert len(mensagens(cid)) == 6
+
+
+@pytest.mark.integracao
 def test_limite_de_turnos_simultaneos(cliente_basico: Any) -> None:
     c, _llm, _ = cliente_basico
     servico = c.app.state.chat
