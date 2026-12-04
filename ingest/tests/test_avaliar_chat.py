@@ -11,6 +11,8 @@ def test_absteve() -> None:
     # resposta parcial que aponta uma lacuna não é abstenção
     assert not absteve("**Não dá para confirmar só pelo NCM, e a base não traz o abacavir.**")
     assert not absteve("**Não.** O evento não se aplica. Não encontrei na base o texto do leiaute.")
+    assert absteve("Tentando mais uma busca. Não encontrei na base o prazo da EFD para 2027.")
+    assert absteve("Não consegui confirmar a alíquota do ISS. A base que consultei não tem esse dado.")
     assert not absteve("A CBS é de 0,9% em 2026 [[fonte:1]].")
     assert absteve("Vou tentar de novo.**Não consegui responder.** A base não tem o prazo.")
     # ressalva no meio de uma resposta fundamentada não é abstenção
