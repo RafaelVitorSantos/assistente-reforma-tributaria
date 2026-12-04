@@ -59,6 +59,7 @@ from chatrt_ingest.tabelas.pipeline_tabelas import (
     URL_SVRS_CREDITO,
     ingerir_tabelas,
 )
+from chatrt_ingest.validar_ingestao import validar as validar_ingestao
 from chatrt_ingest.vigencia.rascunho import gerar_rascunho
 from chatrt_ingest.vigencia.regras import carregar, para_yaml
 
@@ -265,6 +266,13 @@ def cmd_cobertura(_args: argparse.Namespace) -> None:
     print(f"cobertura gravada em {destino}")
 
 
+def cmd_validar_ingestao(_args: argparse.Namespace) -> None:
+    rel = validar_ingestao(_engine())
+    print(rel.texto())
+    if rel.falhas:
+        raise SystemExit(1)
+
+
 def cmd_revisao_eval(_args: argparse.Namespace) -> None:
     destino = Path("docs/revisao-eval.md")
     destino.write_text(revisao_eval(_engine(), Path("eval/perguntas.yaml")), encoding="utf-8")
@@ -413,6 +421,7 @@ def main(argv: list[str] | None = None) -> None:
     co.add_argument("--origem", choices=["agendada", "manual"], default="manual")
     ag = sub.add_parser("agendador", help="laço do coletor: coleta diária + pedidos da tela admin")
     ag.add_argument("--hora", type=int, default=4, help="hora da coleta diária (Brasília)")
+    sub.add_parser("validar-ingestao", help="confere AO VIVO as fontes oficiais x o banco")
     sub.add_parser("cobertura", help="cobertura dos parsers x contagem independente na fonte")
     ac = sub.add_parser("avaliar-chat", help="eval do LLM: citação, abstenção, alucinação (custa)")
     ac.add_argument("--ids", nargs="*", help="só estas perguntas (rt-001 …)")
@@ -450,6 +459,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_relatorio_ibscbs(args)
     elif args.cmd == "avaliar-busca":
         cmd_avaliar_busca(args)
+    elif args.cmd == "validar-ingestao":
+        cmd_validar_ingestao(args)
     elif args.cmd == "cobertura":
         cmd_cobertura(args)
     elif args.cmd == "revisao-eval":
