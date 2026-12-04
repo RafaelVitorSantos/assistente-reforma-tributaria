@@ -13,8 +13,30 @@ MODELO = (Path(__file__).parent / "fixtures" / "nfe_modelo.xml").read_text(encod
 
 TABELAS = r.Tabelas(
     cst={
-        "000": {"IndDiferimento": False, "IndReducaoAliq": False},
-        "510": {"IndDiferimento": True, "IndReducaoAliq": True},
+        "000": {
+            "IndDiferimento": False,
+            "IndReducaoAliq": False,
+            "IndExigeTrib": True,
+            "IndMonofasica": False,
+        },
+        "400": {
+            "IndDiferimento": False,
+            "IndReducaoAliq": False,
+            "IndExigeTrib": False,
+            "IndMonofasica": False,
+        },
+        "510": {
+            "IndDiferimento": True,
+            "IndReducaoAliq": True,
+            "IndExigeTrib": True,
+            "IndMonofasica": False,
+        },
+        "620": {
+            "IndDiferimento": False,
+            "IndReducaoAliq": False,
+            "IndExigeTrib": False,
+            "IndMonofasica": True,
+        },
     },
     cclasstrib={"000001": {}, "200022": {"IndTribRegular": True}},
 )
@@ -31,13 +53,24 @@ def troca(antigo: str, novo: str) -> str:
 
 def test_documento_limpo_nao_acusa_nada() -> None:
     assert codigos(MODELO) == set()
-    assert len(r.CODIGOS) == 20 and len(set(r.CODIGOS)) == 20
+    assert len(r.CODIGOS) == 24 and len(set(r.CODIGOS)) == 24
 
 
 # (código da regra, XML mutado)
 CASOS = [
     ("UB12-10", re.sub(r"<IBSCBS>.*?</IBSCBS>", "", MODELO)),
     ("UB13-10", troca("<CST>000</CST><cClassTrib>", "<CST>999</CST><cClassTrib>")),
+    # CST sem tributação (400) com o grupo gIBSCBS presente
+    ("UB13-20", troca("<CST>000</CST><cClassTrib>", "<CST>400</CST><cClassTrib>")),
+    ("UB13-30", re.sub(r"<gIBSCBS>.*?</gIBSCBS>", "", MODELO)),
+    (
+        "UB13-39",
+        troca(
+            "</gIBSCBS></IBSCBS>",
+            "</gIBSCBS><gIBSCBSMono><qBCMono>1.0000</qBCMono></gIBSCBSMono></IBSCBS>",
+        ),
+    ),
+    ("UB13-40", troca("<CST>000</CST><cClassTrib>", "<CST>620</CST><cClassTrib>")),
     ("UB14-10", troca("<cClassTrib>000001</cClassTrib>", "<cClassTrib>999999</cClassTrib>")),
     ("UB18-10", troca("<pIBSUF>0.1000</pIBSUF>", "<pIBSUF>0.2000</pIBSUF>")),
     ("UB37-10", troca("<pIBSMun>0.0000</pIBSMun>", "<pIBSMun>0.0500</pIBSMun>")),
@@ -106,12 +139,13 @@ def test_cada_regra_dispara(codigo: str, xml: str) -> None:
     assert codigo in codigos(xml)
 
 
-def test_as_20_regras_tem_caso() -> None:
+def test_todas_as_regras_tem_caso() -> None:
     assert {c for c, _ in CASOS} == set(r.CODIGOS)
 
 
 def test_achado_traz_encontrado_esperado_e_caminho() -> None:
-    a = next(x for x in r.aplicar(ler(CASOS[5][1].encode()), TABELAS) if x.codigo == "UB56-10")
+    xml = dict(CASOS)["UB56-10"]
+    a = next(x for x in r.aplicar(ler(xml.encode()), TABELAS) if x.codigo == "UB56-10")
     assert (a.item, a.encontrado, a.esperado) == (1, "1.0000", "0.9")
     assert a.caminho == "/NFe/infNFe/det[1]/imposto/IBSCBS/gIBSCBS/gCBS/pCBS"
 
@@ -138,6 +172,26 @@ def test_excecoes_e_anos() -> None:
     em_2027 = troca("2026-11-20T10:00:00-03:00", "2027-02-10T10:00:00-03:00")
     assert "UB18-10" in codigos(em_2027)
     assert "UB56-10" not in codigos(em_2027.replace("<pCBS>0.9000</pCBS>", "<pCBS>8.8000</pCBS>"))
+
+
+def test_grupos_por_cst_e_excecao_da_perda_em_estoque() -> None:
+    sem_grupo = re.sub(r"<gIBSCBS>.*?</gIBSCBS>", "", MODELO)
+    assert "UB13-30" in codigos(sem_grupo)
+    # nota de débito de perda em estoque (tpNFDebito 07) dispensa "grupo não informado"
+    perda = sem_grupo.replace("<finNFe>1</finNFe>", "<finNFe>1</finNFe><tpNFDebito>07</tpNFDebito>")
+    assert "UB13-30" not in codigos(perda)
+    mono = troca("<CST>000</CST><cClassTrib>", "<CST>620</CST><cClassTrib>")
+    assert {"UB13-20", "UB13-40"} <= codigos(mono)
+    assert "UB13-40" not in codigos(
+        mono.replace("<finNFe>1</finNFe>", "<finNFe>1</finNFe><tpNFDebito>07</tpNFDebito>")
+    )
+    # tabela sem os indicadores (versão antiga): a regra não julga
+    antiga = r.Tabelas(cst={"000": {}}, cclasstrib=TABELAS.cclasstrib)
+    assert not {
+        c
+        for c in (a.codigo for a in r.aplicar(ler(MODELO.encode()), antiga))
+        if c.startswith("UB13-")
+    }
 
 
 def test_tolerancia_de_um_centavo() -> None:

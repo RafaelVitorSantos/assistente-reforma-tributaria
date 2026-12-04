@@ -95,6 +95,7 @@ class Documento:
     total_ibscbs: No | None = None
     total_is: No | None = None
     raiz: Any = None  # elemento <NFe> (para o XSD)
+    tp_nf_debito: str | None = None  # ide/tpNFDebito (07 = perda em estoque)
 
     def itens_com_ibscbs(self) -> list[Item]:
         return [i for i in self.itens if i.ibscbs is not None]
@@ -182,6 +183,7 @@ def ler(conteudo: bytes) -> Documento:
         total_ibscbs=no.achar("total/IBSCBSTot"),
         total_is=no.achar("total/ISTot"),
         raiz=nfe,
+        tp_nf_debito=no.txt("ide/tpNFDebito"),
     )
     for det in no.todos("det"):
         n = _inteiro(det.el.get("nItem")) or len(doc.itens) + 1  # nItem ausente/ilegível: ordem

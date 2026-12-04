@@ -20,19 +20,20 @@
    vendorizado em `app/analise/schemas/`, com o procedimento de atualização no `LEIAME.md`. A falta
    da assinatura digital, que o XSD exige, fica à parte (`sem_assinatura`) e não vira erro de
    leiaute: XML de teste e de homologação não vêm assinados. A assinatura não é verificada.
-4. **20 regras da NT 2025.002** (`app/analise/regras.py`), cada uma com o código da NT, o texto em
+4. **24 regras da NT 2025.002** (`app/analise/regras.py`), cada uma com o código da NT, o texto em
    `trecho regra:<código>` e um teste que a dispara:
 
    | grupo | regras |
    |---|---|
    | existência e tabelas (CST e cClassTrib do IT 2025.002) | UB12-10, UB13-10, UB14-10 |
+   | grupos gIBSCBS e gIBSCBSMono conforme o CST (`IndExigeTrib`, `IndMonofasica`) | UB13-20, UB13-30, UB13-39, UB13-40 |
    | alíquotas por ano | UB18-10 (IBS UF), UB37-10 (IBS município), UB56-10 (CBS) |
    | valores calculados | UB35-10 (vIBSUF), UB67-10 (vCBS) |
    | diferimento e redução conforme os indicadores do CST | UB22-10, UB22-20, UB26-10, UB26-20, UB45-10 |
    | totais | W34-10, W35-10, W38-10, W41-10, W46-10, W47-10, W53-10 |
 
    Tolerância de R$ 0,01 nos valores, como a NT. Os indicadores (`IndDiferimento`,
-   `IndReducaoAliq`, `IndTribRegular`) vêm de `tabela_codigo`, vigentes na data de referência.
+   `IndReducaoAliq`, `IndExigeTrib`, `IndMonofasica`, `IndTribRegular`) vêm de `tabela_codigo`, vigentes na data de referência.
 5. **A gravidade vem da situação da regra** (`regra_vigencia`, para o CRT e o modelo do documento,
    na data de referência escolhida na tela), não do código:
    - 🔴 rejeição: regra `definida` e em vigor;
@@ -70,6 +71,6 @@
 
 ## Consequências
 
-- A cobertura (20 regras) é uma prova de conceito, como o PROMPT.md prevê. Cada regra nova é uma
+- A cobertura (24 regras) é uma prova de conceito, como o PROMPT.md prevê. Cada regra nova é uma
   função em `regras.py`, com o código da NT e um caso em `test_analise_regras.py`.
 - Atualizar o pacote de schemas quando sair uma nova NT com leiaute.
