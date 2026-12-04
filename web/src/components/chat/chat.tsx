@@ -1,17 +1,18 @@
 "use client";
 
-import { CircleExclamationPoint, LoaderCircle, SendHorizontal, Square } from "lucide-react";
+import { PanelLeft, SquarePen } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { useMenu } from "@/components/chat/app-shell";
+import { Composer } from "@/components/chat/composer";
+import { ListaMensagens } from "@/components/chat/lista-mensagens";
 import { PainelDocumento } from "@/components/chat/painel-documento";
-import { avisarConversasAtualizadas } from "@/components/chat/lista-conversas";
 import { PainelFonte } from "@/components/chat/painel-fonte";
-import { Resposta } from "@/components/chat/resposta";
-import { Button } from "@/components/ui/button";
+import { avisarConversasAtualizadas, EVENTO_CONVERSA_RENOMEADA } from "@/components/chat/sidebar";
 import { chaveDaMeta, enviarPergunta, type EventoChat, type MetaCitacao } from "@/lib/chat";
 import type { RefCitacao } from "@/lib/citacoes";
-import { dataBr, hojeBrasilia } from "@/lib/formatos";
+import { hojeBrasilia } from "@/lib/formatos";
 
 type Ferramenta = { nome: string; entrada: Record<string, unknown> | null; concluida: boolean; erro: boolean };
 
@@ -27,29 +28,17 @@ export type MensagemUI = {
   erro?: string;
 };
 
-const ROTULO_FERRAMENTA: Record<string, string> = {
-  buscar_legislacao: "Buscando na legislação",
-  obter_dispositivo: "Lendo o dispositivo",
-  historico_versoes: "Consultando o histórico de versões",
-  consultar_obrigatoriedade: "Consultando a obrigatoriedade de emissão",
-  consultar_tabela: "Consultando a tabela do IT 2025.002",
-  analisar_xml: "Analisando o XML",
-};
-
 const EXEMPLOS = [
-  "Qual a alíquota de teste da CBS em 2026 e onde está prevista?",
-  "Desde quando a NFC-e com IBS/CBS é obrigatória para o Simples Nacional?",
-  "O que a regra UB12-10 da NT 2025.002 exige e qual a situação dela?",
+  { rotulo: "Alíquota de teste da CBS em 2026", pergunta: "Qual a alíquota de teste da CBS em 2026 e onde está prevista?" },
+  { rotulo: "NFC-e com IBS/CBS no Simples", pergunta: "Desde quando a NFC-e com IBS/CBS é obrigatória para o Simples Nacional?" },
+  { rotulo: "Regra UB12-10 da NT 2025.002", pergunta: "O que a regra UB12-10 da NT 2025.002 exige e qual a situação dela?" },
+  { rotulo: "Prazos das NTs de 2026", pergunta: "Quais NTs de 2026 mudaram prazos de implantação do IBS/CBS e para quando?" },
 ];
 
-function resumoEntrada(entrada: Record<string, unknown> | null): string {
-  if (!entrada) return "";
-  const partes = ["consulta", "identificador", "artigo_ou_regra", "tabela", "codigo"]
-    .map((k) => entrada[k])
-    .filter((v): v is string => typeof v === "string");
-  if (typeof entrada.modelo === "number") partes.push(`modelo ${entrada.modelo}`);
-  if (typeof entrada.crt === "number") partes.push(`CRT ${entrada.crt}`);
-  return partes.join(" · ");
+/** Mesma regra do servidor: espaços normalizados, até 80 caracteres. */
+function tituloDe(pergunta: string): string {
+  const t = pergunta.split(/\s+/).filter(Boolean).join(" ");
+  return t.length <= 80 ? t : `${t.slice(0, 79)}…`;
 }
 
 type MensagemApi = {
@@ -101,11 +90,12 @@ export function Chat() {
   const [dataReferencia, setDataReferencia] = useState(() => hojeBrasilia());
   const [mensagens, setMensagens] = useState<MensagemUI[]>([]);
   const [conversaId, setConversaId] = useState<string | null>(null);
+  const [titulo, setTitulo] = useState<string | null>(null);
+  const { menuVisivel, abrirMenu } = useMenu();
   const [pergunta, setPergunta] = useState("");
   const [fonteAberta, setFonteAberta] = useState<(RefCitacao & { data: string }) | null>(null);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
   const controle = useRef<AbortController | null>(null);
-  const fimDaLista = useRef<HTMLDivElement | null>(null);
   const gerando = mensagens.at(-1)?.estado === "gerando";
 
   // a lista lateral levou a URL para "/" (nova conversa ou conversa apagada): zera a tela
@@ -115,6 +105,7 @@ export function Chat() {
       controle.current?.abort();
       setMensagens([]);
       setConversaId(null);
+      setTitulo(null);
       setFonteAberta(null);
       setErroCarga(null);
     }
@@ -131,7 +122,8 @@ export function Chat() {
     fetch(`/api/conversas/${conversaDaUrl}`, { signal: ctrl.signal })
       .then(async (r) => {
         if (!r.ok) throw new Error(r.status === 404 ? "conversa não encontrada" : `HTTP ${r.status}`);
-        const c = (await r.json()) as { mensagens: MensagemApi[] };
+        const c = (await r.json()) as { titulo?: string | null; mensagens: MensagemApi[] };
+        setTitulo(c.titulo ?? null);
         setConversaId(conversaDaUrl);
         setMensagens(
           c.mensagens.map((m) => ({
@@ -154,10 +146,6 @@ export function Chat() {
     return () => ctrl.abort();
   }, [conversaDaUrl, conversaId]);
 
-  useEffect(() => {
-    fimDaLista.current?.scrollIntoView?.({ block: "end" });
-  }, [mensagens]);
-
   const atualizarUltima = useCallback((f: (m: MensagemUI) => MensagemUI) => {
     setMensagens((ms) => (ms.length ? [...ms.slice(0, -1), f(ms[ms.length - 1])] : ms));
   }, []);
@@ -168,6 +156,7 @@ export function Chat() {
       if (!mensagem || gerando) return;
       const agora = Date.now();
       setPergunta("");
+      if (!conversaId) setTitulo(tituloDe(mensagem));
       setMensagens((ms) => [
         ...ms,
         { chave: `u${agora}`, papel: "user", texto: mensagem, dataReferencia, citacoes: {}, ferramentas: [], removidas: 0, estado: "pronta" },
@@ -211,162 +200,112 @@ export function Chat() {
     void enviar(perguntaDaUrl);
   }, [perguntaDaUrl, dataDaUrl, conversaDaUrl, enviar]);
 
+  // renomeada na barra lateral: o título do cabeçalho acompanha
+  useEffect(() => {
+    const aoRenomear = (e: Event) => {
+      const { id, titulo: novo } = (e as CustomEvent<{ id: string; titulo: string }>).detail;
+      if (id === conversaId) setTitulo(novo);
+    };
+    window.addEventListener(EVENTO_CONVERSA_RENOMEADA, aoRenomear);
+    return () => window.removeEventListener(EVENTO_CONVERSA_RENOMEADA, aoRenomear);
+  }, [conversaId]);
+
   const novaConversa = () => {
     controle.current?.abort();
     setMensagens([]);
     setConversaId(null);
+    setTitulo(null);
     setFonteAberta(null);
     router.replace(pathname, { scroll: false });
   };
 
+  /** Pergunta de novo a última pergunta (entra como um novo turno da conversa). */
+  const regenerar = () => {
+    const ultimaPergunta = [...mensagens].reverse().find((m) => m.papel === "user");
+    if (ultimaPergunta) void enviar(ultimaPergunta.texto);
+  };
+
+  const composer = (
+    <Composer
+      valor={pergunta}
+      aoMudar={setPergunta}
+      aoEnviar={() => void enviar(pergunta)}
+      aoParar={() => controle.current?.abort()}
+      gerando={gerando}
+      dataReferencia={dataReferencia}
+      aoMudarData={setDataReferencia}
+      autoFoco={mensagens.length === 0}
+    />
+  );
+  const vazio = mensagens.length === 0;
+  const botaoMenu =
+    "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-marca";
+
   return (
-    <div className={`mx-auto grid w-full flex-1 gap-4 px-4 py-4 ${fonteAberta ? "max-w-6xl lg:grid-cols-[1fr_28rem]" : "max-w-3xl"}`}>
-      <div className="flex min-h-0 flex-col gap-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2">
-          <label className="flex flex-wrap items-center gap-2 text-sm">
-            Responder conforme a legislação vigente em:
-            <input
-              type="date"
-              required
-              value={dataReferencia}
-              min="2020-01-01"
-              max="2040-12-31"
-              onChange={(e) => e.target.value && setDataReferencia(e.target.value)}
-              className="rounded-md border bg-background px-2 py-1 text-sm"
-            />
-          </label>
-          {mensagens.length > 0 && (
-            <Button variant="ghost" size="sm" onClick={novaConversa}>
-              Nova conversa
-            </Button>
+    <div className="flex min-h-0 flex-1">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b px-3">
+          <button
+            type="button"
+            aria-label="Abrir a barra lateral"
+            onClick={abrirMenu}
+            className={`${botaoMenu} ${menuVisivel ? "" : "md:hidden"}`}
+          >
+            <PanelLeft className="size-5" aria-hidden />
+          </button>
+          <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={titulo ?? undefined}>
+            {vazio ? "Assistente Fiscal & Reforma Tributária" : (titulo ?? "Conversa")}
+          </h1>
+          {!vazio && (
+            <button type="button" onClick={novaConversa} aria-label="Nova conversa" className={botaoMenu}>
+              <SquarePen className="size-5" aria-hidden />
+            </button>
           )}
-        </div>
+        </header>
 
         {erroCarga && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="px-4 pt-3 text-center text-sm text-destructive">
             Não foi possível abrir a conversa: {erroCarga}
           </p>
         )}
 
-        <div className="flex flex-1 flex-col gap-4" aria-live="polite" aria-busy={gerando}>
-          {mensagens.length === 0 && (
-            <section className="flex flex-col gap-3 py-6">
-              <h1 className="text-xl font-semibold tracking-tight">Assistente Fiscal &amp; Reforma Tributária</h1>
-              <p className="text-sm text-muted-foreground">
-                Respostas fundamentadas na EC 132/2023, na LC 214/2025, na LC 227/2026, nos Atos Conjuntos RFB/CGIBS, nas
-                NTs da NF-e/NFC-e e nas tabelas do IT 2025.002, conforme a vigência na data escolhida. Cada afirmação traz a
-                fonte: clique no chip para ver o trecho original.
-              </p>
-              <ul className="flex flex-col gap-2">
-                {EXEMPLOS.map((ex) => (
-                  <li key={ex}>
-                    <button
-                      type="button"
-                      onClick={() => void enviar(ex)}
-                      className="w-full rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
-                    >
-                      {ex}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          {mensagens.map((m) =>
-            m.papel === "user" ? (
-              <div key={m.chave} className="ml-auto max-w-[85%] rounded-lg bg-primary/10 px-3 py-2 text-sm">
-                <p className="whitespace-pre-wrap">{m.texto}</p>
-                <p className="mt-1 text-right text-xs text-muted-foreground">vigência em {dataBr(m.dataReferencia)}</p>
-              </div>
-            ) : (
-              <article key={m.chave} className="flex flex-col gap-2 text-sm">
-                {m.ferramentas.length > 0 && (
-                  <ul className="flex flex-col gap-1 text-xs text-muted-foreground">
-                    {m.ferramentas.map((f, i) => (
-                      <li key={i} className="flex items-center gap-1">
-                        {f.concluida ? (
-                          <span aria-hidden>{f.erro ? "⚠" : "✓"}</span>
-                        ) : (
-                          <LoaderCircle className="size-3 animate-spin" aria-hidden />
-                        )}
-                        {ROTULO_FERRAMENTA[f.nome] ?? f.nome}
-                        {resumoEntrada(f.entrada) && `: “${resumoEntrada(f.entrada)}”`}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {m.texto ? (
-                  <Resposta
-                    texto={m.texto}
-                    citacoes={m.citacoes}
-                    aoAbrirFonte={(ref) => setFonteAberta({ ...ref, data: m.dataReferencia })}
-                  />
-                ) : (
-                  m.estado === "gerando" && (
-                    <p role="status" className="flex items-center gap-2 text-muted-foreground">
-                      <LoaderCircle className="size-4 animate-spin" aria-hidden /> Pesquisando e redigindo…
-                    </p>
-                  )
-                )}
-                {m.removidas > 0 && (
-                  <p role="note" className="flex items-center gap-1 text-xs text-destructive">
-                    <CircleExclamationPoint className="size-3.5" aria-hidden />
-                    {m.removidas === 1
-                      ? "1 citação inválida (trecho não recuperado nesta resposta) foi removida."
-                      : `${m.removidas} citações inválidas (trechos não recuperados nesta resposta) foram removidas.`}
-                  </p>
-                )}
-                {(m.estado === "erro" || m.estado === "recusada") && (
-                  <p role="alert" className="text-destructive">
-                    {m.erro}
-                  </p>
-                )}
-                {m.estado === "interrompida" && <p className="text-xs text-muted-foreground">Resposta interrompida.</p>}
-                {m.estado !== "gerando" && m.texto && (
-                  <p className="text-xs text-muted-foreground">Conforme a legislação vigente em {dataBr(m.dataReferencia)}.</p>
-                )}
-              </article>
-            ),
-          )}
-          <div ref={fimDaLista} />
-        </div>
-
-        <form
-          className="sticky bottom-10 flex items-end gap-2 rounded-lg border bg-background p-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void enviar(pergunta);
-          }}
-        >
-          <label htmlFor="pergunta" className="sr-only">
-            Sua pergunta
-          </label>
-          <textarea
-            id="pergunta"
-            rows={2}
-            maxLength={8000}
-            value={pergunta}
-            onChange={(e) => setPergunta(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                void enviar(pergunta);
-              }
-            }}
-            placeholder="Pergunte sobre IBS, CBS, IS, NF-e, NFC-e… (Enter envia, Shift+Enter quebra linha)"
-            className="min-h-10 flex-1 resize-none bg-transparent px-2 py-1 text-sm outline-none"
-          />
-          {gerando ? (
-            <Button type="button" variant="outline" onClick={() => controle.current?.abort()} aria-label="Parar a resposta">
-              <Square aria-hidden /> Parar
-            </Button>
-          ) : (
-            <Button type="submit" disabled={!pergunta.trim()} aria-label="Enviar pergunta">
-              <SendHorizontal aria-hidden /> Enviar
-            </Button>
-          )}
-        </form>
+        {vazio ? (
+          <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-8">
+            <h2 className="text-center text-3xl font-semibold tracking-tight">Qual sua dúvida fiscal hoje?</h2>
+            <div className="w-full max-w-3xl">{composer}</div>
+            <ul className="flex max-w-3xl flex-wrap justify-center gap-2" aria-label="Sugestões">
+              {EXEMPLOS.map((ex) => (
+                <li key={ex.rotulo}>
+                  <button
+                    type="button"
+                    title={ex.pergunta}
+                    onClick={() => void enviar(ex.pergunta)}
+                    className="rounded-full border px-4 py-2 text-sm text-muted-foreground transition-colors duration-150 hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-marca"
+                  >
+                    {ex.rotulo}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="max-w-xl text-center text-xs text-muted-foreground">
+              Respostas fundamentadas na EC 132/2023, na LC 214/2025, na LC 227/2026, nos Atos Conjuntos RFB/CGIBS, nas NTs da
+              NF-e/NFC-e e nas tabelas do IT 2025.002, conforme a vigência na data escolhida. Clique no chip de uma citação para
+              ver o trecho original.
+            </p>
+          </div>
+        ) : (
+          <>
+            <ListaMensagens
+              mensagens={mensagens}
+              gerando={gerando}
+              aoAbrirFonte={setFonteAberta}
+              aoRegenerar={regenerar}
+            />
+            <div className="shrink-0 px-4 pt-2 pb-3">
+              <div className="mx-auto w-full max-w-3xl">{composer}</div>
+            </div>
+          </>
+        )}
       </div>
 
       {fonteAberta?.tipo === "doc" && (

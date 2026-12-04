@@ -6,7 +6,7 @@ export function AvisoLegal() {
   return (
     <footer
       role="contentinfo"
-      className="sticky bottom-0 border-t bg-background/95 px-4 py-2 text-center text-xs text-muted-foreground backdrop-blur"
+      className="sticky bottom-0 flex h-9 shrink-0 items-center justify-center border-t bg-background/95 px-4 text-center text-xs text-muted-foreground backdrop-blur"
     >
       {TEXTO_AVISO_LEGAL}
     </footer>

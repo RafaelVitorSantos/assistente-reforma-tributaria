@@ -52,7 +52,7 @@ export function PainelDocumento({ documentoId, aoFechar }: { documentoId: number
   return (
     <aside
       aria-label="Documento citado"
-      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l bg-background shadow-xl lg:sticky lg:top-0 lg:z-auto lg:h-[calc(100dvh-6rem)] lg:shadow-none"
+      className="fixed inset-y-0 right-0 z-40 flex w-full max-w-md flex-col border-l bg-background shadow-xl lg:static lg:z-auto lg:h-full lg:w-[28rem] lg:max-w-none lg:shrink-0 lg:shadow-none"
     >
       <div className="flex items-center justify-between border-b px-4 py-3">
         <h2 className="font-medium">Documento citado</h2>
