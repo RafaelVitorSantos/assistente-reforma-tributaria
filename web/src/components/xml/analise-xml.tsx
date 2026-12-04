@@ -178,7 +178,7 @@ function Diagnostico({ a }: { a: Analise }) {
     <div className="flex flex-col gap-5" aria-live="polite">
       <section aria-label="Resumo do documento" className="rounded-lg border p-4">
         <h2 className="mb-2 font-medium">Resumo do documento</h2>
-        <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_1fr_max-content_1fr]">
+        <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_minmax(0,1fr)_max-content_minmax(0,1fr)]">
           <dt className="text-muted-foreground">Modelo</dt>
           <dd>{d.modelo === 55 ? "NF-e (55)" : "NFC-e (65)"}</dd>
           <dt className="text-muted-foreground">Leiaute</dt>
@@ -198,7 +198,7 @@ function Diagnostico({ a }: { a: Analise }) {
             {d.itens} ({d.itens_com_ibscbs} com IBS/CBS)
           </dd>
           <dt className="text-muted-foreground">Chave</dt>
-          <dd className="font-mono text-xs">{d.chave_de_acesso}</dd>
+          <dd className="font-mono text-xs break-all">{d.chave_de_acesso}</dd>
         </dl>
         <p className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           Leiaute (XSD {a.xsd.pacote}):{" "}
@@ -229,7 +229,7 @@ function Diagnostico({ a }: { a: Analise }) {
             Nenhuma das {a.regras_avaliadas.length} regras avaliadas encontrou problema neste documento.
           </p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="relative overflow-x-auto rounded-lg border">
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="text-left text-xs text-muted-foreground">
