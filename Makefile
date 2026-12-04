@@ -1,6 +1,6 @@
 # Requer GNU make (Linux/macOS/WSL/Git Bash com make). No Windows sem GNU make, use os
 # comandos equivalentes listados no README.
-.PHONY: help up down logs ps migrate test test-api test-web lint lint-api lint-web eval
+.PHONY: help up down logs ps migrate test test-api test-web lint lint-api lint-web eval aceite
 
 API_PY ?= api/.venv/bin/python
 
@@ -42,3 +42,6 @@ eval: ## conferência das fontes + eval de recuperação + eval do LLM (usa o LL
 	$(API_PY) -m chatrt_ingest conferir-eval
 	$(API_PY) -m chatrt_ingest avaliar-busca
 	$(API_PY) -m chatrt_ingest avaliar-chat
+
+aceite: ## teste de aceite do sistema no ar (precisa do compose de pé e do corpus)
+	python scripts/aceite.py
