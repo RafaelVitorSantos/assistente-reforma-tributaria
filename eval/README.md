@@ -46,6 +46,6 @@ fonte não resolver.
 > (rt-003, 004, 005, 009, 018 a 021), regras de NT, precedência entre NTs, eventos e seções (rt-010 a
 > 017) e abstenção (rt-002, 029, 030).
 
-> Estado (30/11/2026): 32 perguntas, 0 fontes não resolvidas. 1ª rodada do eval do LLM, com 30 das
-> 32 avaliadas (limite de uso da assinatura nas duas últimas): 0 citações alucinadas, abstenção
-> correta 1,00, acerto de citação 0,96, sustentação 0,94. Ver `docs/relatorios/eval-llm.md` e ADR 0021.
+> Estado (04/12/2026): 32 perguntas, 0 fontes não resolvidas. Eval do LLM completo (32/32): 0 citações
+> alucinadas, abstenção correta 1,00, acerto de citação 0,97, sustentação 0,94. Ver
+> `docs/relatorios/eval-llm.md` e ADR 0021.

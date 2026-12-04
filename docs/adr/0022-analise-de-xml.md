@@ -63,9 +63,10 @@
   mais os da rota, da gravidade e da ferramenta; 4 de componente.
 - Teste visual no Chrome (3/12/2026): XML com erros e XML limpo pela interface, com o resultado
   conferido em tela. Sem erros de console.
-- **Pendente:** a explicação do achado pelo modelo real ficou sem teste ponta a ponta, porque o
-  limite semanal da assinatura estava atingido. A tela agora diz isso com clareza. Rodar "Explicar
-  com IA" quando o limite renovar.
+- **"Explicar com IA" (04/12/2026, Claude real, pela tela):** o botão do achado UB56-10 abriu o chat, e a
+  resposta citou a regra da NT 2025.002 (chip), o valor encontrado (1,0000) e o esperado (0,9), a
+  gravidade 🔴, a vigência (definida desde 05/10/2026) e o limite da exceção 3 que o validador não avalia.
+- Teste de aceite do sistema no ar (`make aceite`): páginas, explorador, XML, ingestão, coletor e chat, tudo certo.
 
 ## Consequências
 
