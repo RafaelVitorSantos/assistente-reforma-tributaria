@@ -8,7 +8,7 @@ import { Resposta } from "./resposta";
 const replace = vi.fn();
 let busca = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace }),
+  useRouter: () => ({ replace, push: vi.fn() }),
   usePathname: () => "/",
   useSearchParams: () => busca,
 }));

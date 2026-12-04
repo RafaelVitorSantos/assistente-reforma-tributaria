@@ -148,6 +148,34 @@ def test_turno_valida_citacoes_e_persiste(cliente_basico: Any) -> None:
 
 
 @pytest.mark.integracao
+def test_listar_renomear_e_apagar_conversas(cliente_basico: Any) -> None:
+    c, _llm, engine = cliente_basico
+    ids = [
+        _sse(c.post("/chat", json={"mensagem": f"Pergunta {i}"}).text)[0][1]["conversa_id"]
+        for i in (1, 2)
+    ]
+    lista = c.get("/conversas").json()
+    assert [x["id"] for x in lista] == [ids[1], ids[0]]  # a mais recente primeiro
+    assert lista[0]["titulo"] == "Pergunta 2" and lista[0]["mensagens"] == 2
+
+    r = c.patch(f"/conversas/{ids[0]}", json={"titulo": "  Alíquota   da CBS "})
+    assert r.status_code == 200 and r.json()["titulo"] == "Alíquota da CBS"
+    assert c.get(f"/conversas/{ids[0]}").json()["titulo"] == "Alíquota da CBS"
+    assert c.patch(f"/conversas/{ids[0]}", json={"titulo": "   "}).status_code == 422
+    assert c.patch(f"/conversas/{uuid.uuid4()}", json={"titulo": "x"}).status_code == 404
+
+    assert c.delete(f"/conversas/{ids[0]}").status_code == 204
+    assert c.delete(f"/conversas/{ids[0]}").status_code == 404
+    assert c.get(f"/conversas/{ids[0]}").status_code == 404
+    assert [x["id"] for x in c.get("/conversas").json()] == [ids[1]]
+    with engine.connect() as conn:  # mensagens e citações saem junto (CASCADE)
+        n = conn.execute(
+            text("SELECT count(*) FROM mensagem WHERE conversa_id = :c"), {"c": ids[0]}
+        ).scalar_one()
+    assert n == 0
+
+
+@pytest.mark.integracao
 def test_segundo_turno_usa_historico_e_exige_nova_recuperacao(base: Engine) -> None:  # noqa: F811
     ids: list[int] = []
 

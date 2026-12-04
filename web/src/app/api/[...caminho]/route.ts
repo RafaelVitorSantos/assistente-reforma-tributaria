@@ -10,8 +10,10 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36}|admin\/ingestao)$/,
+  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36}|admin\/ingestao)$/,
   POST: /^(chat|xml\/analisar|admin\/coleta)$/,
+  PATCH: /^conversas\/[0-9a-f-]{36}$/,
+  DELETE: /^conversas\/[0-9a-f-]{36}$/,
 };
 
 const LIMITE_UPLOAD = 6 * 1024 * 1024; // 5 MB do XML + o envelope do multipart
@@ -38,7 +40,7 @@ async function repassar(req: NextRequest, caminho: string[]): Promise<Response> 
           ? { "x-admin-token": process.env.ADMIN_TOKEN }
           : {}),
       },
-      body: req.method !== "POST" ? undefined : upload ? await req.arrayBuffer() : await req.text(),
+      body: req.method === "GET" || req.method === "DELETE" ? undefined : upload ? await req.arrayBuffer() : await req.text(),
       signal: req.signal,
       cache: "no-store",
     });
@@ -58,6 +60,14 @@ async function repassar(req: NextRequest, caminho: string[]): Promise<Response> 
 }
 
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/[...caminho]">) {
+  return repassar(req, (await ctx.params).caminho);
+}
+
+export async function PATCH(req: NextRequest, ctx: RouteContext<"/api/[...caminho]">) {
+  return repassar(req, (await ctx.params).caminho);
+}
+
+export async function DELETE(req: NextRequest, ctx: RouteContext<"/api/[...caminho]">) {
   return repassar(req, (await ctx.params).caminho);
 }
 
