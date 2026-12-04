@@ -60,6 +60,13 @@ _RX_ABSTENCAO = re.compile(
     r"|\bfora d[ao] (base|escopo) d[ao] assistente"
 )
 INICIO_DA_RESPOSTA = 400  # caracteres onde a declaração de abstenção tem de aparecer
+# Declarações de "não achei" também valem, desde que a resposta não comece com um veredito
+# ("**Não.** … Não encontrei na base o texto do leiaute" é resposta com lacuna, não abstenção).
+_RX_NAO_ACHEI = re.compile(
+    r"\bnao consegui confirmar|\bnao encontrei na base (o|a|os|as) "
+    r"|\ba base (que consultei |que uso )?nao (tem|traz|cobre) esse dado"
+)
+_RX_VEREDITO = re.compile(r"^\W*(sim|nao)\s*[.,:*]")
 
 
 def _sem_acento(s: str) -> str:
@@ -69,7 +76,10 @@ def _sem_acento(s: str) -> str:
 
 
 def absteve(resposta: str) -> bool:
-    return bool(_RX_ABSTENCAO.search(_sem_acento(resposta[:INICIO_DA_RESPOSTA])))
+    inicio = _sem_acento(resposta[:INICIO_DA_RESPOSTA])
+    if _RX_ABSTENCAO.search(inicio):
+        return True
+    return not _RX_VEREDITO.match(inicio) and bool(_RX_NAO_ACHEI.search(inicio))
 
 
 @dataclass
