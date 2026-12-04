@@ -27,7 +27,12 @@ from app.busca.consulta import ConsultaAnalisada, analisar
 from app.embeddings.base import EmbeddingProvider
 
 K_RRF = 60
-TIPOS_DOCUMENTO = ("lei", "lc", "ec", "nt", "ato", "tabela", "aviso")
+# Hierarquia das normas como desempate: o regulamento repete a lei, então, com relevância parecida,
+# a lei vem antes (ADR 0024). Em cada lista de candidatos (antes da fusão) o decreto desce estas
+# posições; nada é excluído e um decreto muito relevante continua entrando.
+PENALIDADE_HIERARQUIA = {"decreto": 20}
+
+TIPOS_DOCUMENTO = ("lei", "lc", "ec", "decreto", "nt", "ato", "tabela", "aviso")
 
 # Filtro aplicado nos três canais (repetido literalmente em cada consulta): trecho vigente na data,
 # busca_padrao, versão ativa (NT: a janela do texto escolhe a versão) e tipos de documento pedidos.
@@ -230,7 +235,9 @@ async def buscar(
     ]
     tempos["sql"] = (time.perf_counter() - t) * 1000
 
-    fundidos = rrf({"texto": texto_ids, "exato": exato_ids, "vetor": vetor_ids})
+    listas = {"texto": texto_ids, "exato": exato_ids, "vetor": vetor_ids}
+    tipo_do_trecho = await _tipos_de_documento(sessao, {i for ids in listas.values() for i in ids})
+    fundidos = rrf({canal: _rebaixar(ids, tipo_do_trecho) for canal, ids in listas.items()})
     limite = max(k, reranker_candidatos if reranker else k)
     escolhidos = fundidos[:limite]
     detalhes = await _detalhes(sessao, [i for i, _s, _c in escolhidos])
@@ -263,6 +270,29 @@ async def buscar(
     await _anexar_regras(sessao, trechos)
     tempos["total"] = (time.perf_counter() - t0) * 1000
     return ResultadoBusca(consulta, data_referencia, trechos, tempos)
+
+
+async def _tipos_de_documento(sessao: AsyncSession, ids: set[int]) -> dict[int, str]:
+    if not ids:
+        return {}
+    linhas = await sessao.execute(
+        text(
+            "SELECT t.id, d.tipo FROM trecho t JOIN documento_fonte d ON d.id = t.documento_id "
+            "WHERE t.id = ANY(CAST(:ids AS bigint[]))"
+        ),
+        {"ids": list(ids)},
+    )
+    return {r.id: r.tipo for r in linhas}
+
+
+def _rebaixar(ids: list[int], tipos: dict[int, str]) -> list[int]:
+    """Reordena a lista de um canal pela hierarquia das normas (estável; sem decreto, igual)."""
+    if not any(tipos.get(i) in PENALIDADE_HIERARQUIA for i in ids):
+        return ids
+    chaves = [
+        (pos + PENALIDADE_HIERARQUIA.get(tipos.get(i, ""), 0), pos) for pos, i in enumerate(ids)
+    ]
+    return [i for _k, i in sorted(zip(chaves, ids, strict=True))]
 
 
 async def _detalhes(sessao: AsyncSession, ids: list[int]) -> dict[int, dict[str, Any]]:

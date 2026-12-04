@@ -1,0 +1,13 @@
+# Curado à mão em 04/12/2026: art. 4º do Decreto 13.133/2026 ("entra em vigor na data de sua publicação").
+# Nada aqui vale como verdade até o especialista revisar e marcar `validado: true`.
+norma: Decreto 13.133/2026
+clausula: art4
+vigencia_formal_inicio: 2026-10-09
+regras:
+- id: art4
+  inicio: publicacao
+  seletores:
+  - '*'
+  fundamento: Este Decreto entra em vigor na data de sua publicação.
+  validado: false
+  padrao: true

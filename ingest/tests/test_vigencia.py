@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 
+from chatrt_ingest.fontes.catalogo import CATALOGO, ORDEM_CORPUS
 from chatrt_ingest.vigencia.rascunho import interpretar_data
 from chatrt_ingest.vigencia.regras import ErroRegras, Regra, RegrasNorma, carregar, para_yaml
 from chatrt_ingest.vigencia.seletores import Seletor, interpretar_lista
@@ -170,6 +171,50 @@ def test_publicacao_simbolica_e_nao_interpretada() -> None:
     assert regras.resolver("art1").inicio == date(2026, 1, 14)  # type: ignore[union-attr]
     incerta = regras.resolver("art52.par4")
     assert incerta is not None and incerta.incerta and incerta.inicio is None
+
+
+# ---- decretos (Decreto 12.955/2026 e os que o alteram) ----
+
+
+@pytest.mark.parametrize("slug", ["d12955", "d13075", "d13133", "d13194"])
+def test_yaml_dos_decretos_carrega_e_bate_com_o_catalogo(slug: str) -> None:
+    fonte = CATALOGO[slug]
+    regras = carregar(fonte.arquivo_vigencia, date(2026, 4, 30))
+    assert regras.norma == fonte.identificador
+    assert regras.clausula == fonte.clausula_efeitos
+    assert any(r.padrao for r in regras.regras)  # sempre há a regra dos "demais dispositivos"
+
+
+def test_so_o_decreto_12955_e_ingerido_como_documento() -> None:
+    assert "d12955" in ORDEM_CORPUS
+    assert not {"d13075", "d13133", "d13194"} & set(ORDEM_CORPUS)  # só fornecem datas de efeito
+
+
+def test_vigencia_do_decreto_12955() -> None:
+    regras = carregar(CATALOGO["d12955"].arquivo_vigencia, date(2026, 4, 30))
+
+    def inicio(chave: str) -> date | None:
+        res = regras.resolver(chave)
+        assert res is not None
+        return res.inicio
+
+    assert inicio("art1") == date(2026, 4, 30)  # na publicação
+    assert inicio("art104.par1") == date(
+        2026, 8, 1
+    )  # Cap. I do Tít. II do Livro I: 4º mês seguinte
+    assert inicio("art112") == date(2026, 8, 1)
+    assert inicio("art245.inc1") == date(2027, 1, 1)
+    assert inicio("art251") == date(2026, 4, 30)  # fora do intervalo 245-250 e 252-258
+    assert inicio("art105.par3.inc6.alb") == date(2027, 1, 1)  # mais específico que o art. 105
+    assert inicio("art105.par3.inc6.ala") == date(2026, 8, 1)
+    assert inicio("art115.inc6.alc") == date(2027, 1, 1)
+    assert inicio("art115.inc6.ala") == date(2026, 4, 30)
+
+
+def test_alteracoes_do_decreto_13194_ficam_incertas() -> None:
+    regras = carregar(CATALOGO["d13194"].arquivo_vigencia, date(2026, 12, 2))
+    res = regras.resolver("art1")
+    assert res is not None and res.incerta and res.inicio is None
 
 
 # ---- YAML ----

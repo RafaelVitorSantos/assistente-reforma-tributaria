@@ -1,0 +1,13 @@
+# Curado à mão em 04/12/2026: art. 2º do Decreto 13.075/2026 ("entra em vigor na data de sua publicação").
+# Nada aqui vale como verdade até o especialista revisar e marcar `validado: true`.
+norma: Decreto 13.075/2026
+clausula: art2
+vigencia_formal_inicio: 2026-07-22
+regras:
+- id: art2
+  inicio: publicacao
+  seletores:
+  - '*'
+  fundamento: Este Decreto entra em vigor na data de sua publicação.
+  validado: false
+  padrao: true

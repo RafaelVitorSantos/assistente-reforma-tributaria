@@ -32,7 +32,7 @@ MAX_TEXTO_VISAO = 9000  # ementa e estrutura (a da LC 214 tem ~8.500 caracteres)
 # Versão com sentido para o usuário (NT v1.53, IT 1.71). Nas leis e atos a "versão" é o
 # identificador interno da coleta (ex.: planalto-2026-11-28.3): não vai para o modelo.
 _VERSAO_PUBLICA = ("nt", "tabela")
-_TIPOS_COM_DATA_DA_NORMA = ("lei", "lc", "ec", "ato", "aviso")
+_TIPOS_COM_DATA_DA_NORMA = ("lei", "lc", "ec", "decreto", "ato", "aviso")
 
 
 def _versao(tipo: str, versao: str) -> dict[str, str]:

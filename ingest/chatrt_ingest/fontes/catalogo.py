@@ -45,9 +45,39 @@ CATALOGO: dict[str, FonteLei] = {
             "art544",
             url_compilado=f"{_BASE}/leis/lcp/Lcp214compilado.htm",
         ),
+        FonteLei(
+            "d12955",
+            "Decreto 12.955/2026",
+            "decreto",
+            f"{_BASE}/_ato2023-2026/2026/decreto/d12955.htm",
+            "art619",
+        ),
+        # Decretos alteradores do 12.955: só fornecem as datas de efeito das alterações (YAML);
+        # não entram em ORDEM_CORPUS, então a coleta não os ingere como documento próprio.
+        FonteLei(
+            "d13075",
+            "Decreto 13.075/2026",
+            "decreto",
+            f"{_BASE}/_ato2023-2026/2026/decreto/d13075.htm",
+            "art2",
+        ),
+        FonteLei(
+            "d13133",
+            "Decreto 13.133/2026",
+            "decreto",
+            f"{_BASE}/_ato2023-2026/2026/decreto/d13133.htm",
+            "art4",
+        ),
+        FonteLei(
+            "d13194",
+            "Decreto 13.194/2026",
+            "decreto",
+            f"{_BASE}/_ato2023-2026/2026/decreto/d13194.htm",
+            "art3",
+        ),
     ]
 }
-ORDEM_CORPUS = ["ec132", "lc227", "lc214"]
+ORDEM_CORPUS = ["ec132", "lc227", "lc214", "d12955"]
 
 
 def por_identificador(identificador: str) -> FonteLei | None:

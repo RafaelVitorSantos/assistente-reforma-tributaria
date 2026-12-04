@@ -33,7 +33,7 @@ from chatrt_ingest.visao_geral import trechos_de_visao_geral
 
 log = logging.getLogger(__name__)
 
-_TIPO_POR_SIGLA = {"LC": "lc", "EC": "ec", "Lei": "lei"}
+_TIPO_POR_SIGLA = {"LC": "lc", "EC": "ec", "Lei": "lei", "Decreto": "decreto"}
 
 
 class ErroIngestao(RuntimeError):
