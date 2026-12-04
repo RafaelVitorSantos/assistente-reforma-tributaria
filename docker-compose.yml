@@ -83,6 +83,24 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Cópia de segurança diária do banco em ./backups (scripts/backup.sh), com rotação.
+  backup:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-chatrt}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-chatrt}
+      PGDATABASE: ${POSTGRES_DB:-chatrt}
+      BACKUP_DIAS: ${BACKUP_DIAS:-7}
+    volumes:
+      - ./backups:/backups
+      - ./scripts/backup.sh:/backup.sh:ro
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
   hfcache:
