@@ -45,21 +45,20 @@ def _chave_natural(identificador: str) -> list[tuple[int, int, str]]:
     ]
 
 
-def _chave_fonte(g: dict[str, Any]) -> tuple[int, int, list[tuple[int, int, str]]]:
-    """Mais recente primeiro: pela data de publicação da versão mais nova de cada fonte.
-
-    Fonte sem nenhuma data vai para o fim. Empate: ordem natural do identificador.
-    """
+def _data_mais_recente(g: dict[str, Any]) -> int:
+    """Quanto maior, mais recente: data de publicação da versão mais nova; sem data = 0."""
     datas = [v["data_publicacao"] for v in g["versoes"] if v["data_publicacao"]]
-    return (
-        (0, -max(datas).toordinal(), _chave_natural(g["identificador"]))
-        if datas
-        else (
-            1,
-            0,
-            _chave_natural(g["identificador"]),
-        )
-    )
+    return max(datas).toordinal() if datas else 0
+
+
+def ordenar_fontes(grupos: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Mais recente primeiro; sem data no fim. Empate de data: número maior primeiro.
+
+    Duas passadas (a ordenação é estável): primeiro o identificador em ordem natural decrescente
+    ("NT 2026.008" antes de "NT 2026.005"; "Aviso 10" antes de "Aviso 9"), depois a data.
+    """
+    por_nome = sorted(grupos, key=lambda g: _chave_natural(g["identificador"]), reverse=True)
+    return sorted(por_nome, key=_data_mais_recente, reverse=True)
 
 
 def situacao_versao(r: Any, data_ref: date) -> str:
@@ -112,7 +111,7 @@ async def fontes(request: Request, data: date | None = None) -> dict[str, Any]:
                 "url_oficial": r.url_oficial,
             }
         )
-    lista = sorted(grupos.values(), key=_chave_fonte)
+    lista = ordenar_fontes(list(grupos.values()))
     return {"data_referencia": data_ref, "fontes": lista}
 
 

@@ -163,7 +163,7 @@ def test_documento_citado(base: dict[str, int], cliente: TestClient) -> None:
 def test_ordem_mais_recente_primeiro() -> None:
     from datetime import date
 
-    from app.fontes.rotas import _chave_fonte
+    from app.fontes.rotas import ordenar_fontes
 
     def f(ident: str, *datas: date | None) -> dict[str, object]:
         return {"identificador": ident, "versoes": [{"data_publicacao": d} for d in datas]}
@@ -176,7 +176,7 @@ def test_ordem_mais_recente_primeiro() -> None:
         f("LC 235/2026"),  # sem data: no fim
         f("LC 214/2025", date(2025, 1, 16)),
     ]
-    ordem = [x["identificador"] for x in sorted(fontes, key=_chave_fonte)]  # type: ignore[arg-type]
+    ordem = [x["identificador"] for x in ordenar_fontes(fontes)]  # type: ignore[arg-type]
     assert ordem == [
         "NT 2026.005",
         "Aviso Portal DF-e 3022",
@@ -185,6 +185,14 @@ def test_ordem_mais_recente_primeiro() -> None:
         "Aviso Portal DF-e 466",
         "LC 235/2026",
     ]
-    # empate de data: ordem natural (9 antes de 10)
-    mesmo = [f("Aviso 10", date(2026, 1, 1)), f("Aviso 9", date(2026, 1, 1))]
-    assert [x["identificador"] for x in sorted(mesmo, key=_chave_fonte)] == ["Aviso 9", "Aviso 10"]  # type: ignore[arg-type]
+    # empate de data: número maior primeiro (10 antes de 9)
+    mesmo = [
+        f("Aviso 9", date(2026, 1, 1)),
+        f("NT 2026.005", date(2026, 1, 1)),
+        f("Aviso 10", date(2026, 1, 1)),
+    ]
+    assert [x["identificador"] for x in ordenar_fontes(mesmo)] == [
+        "NT 2026.005",
+        "Aviso 10",
+        "Aviso 9",
+    ]  # type: ignore[arg-type]
