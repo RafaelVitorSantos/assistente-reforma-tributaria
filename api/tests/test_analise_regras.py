@@ -11,32 +11,33 @@ from app.analise.xsd import validar
 
 MODELO = (Path(__file__).parent / "fixtures" / "nfe_modelo.xml").read_text(encoding="utf-8")
 
+
+def _cst(**verdadeiros: bool) -> dict[str, bool]:
+    """Indicadores do CST: tudo falso, menos o que o teste liga."""
+    base = dict.fromkeys(
+        (
+            "IndDiferimento",
+            "IndReducaoAliq",
+            "IndExigeTrib",
+            "IndMonofasica",
+            "IndTransferenciaCred",
+            "IndAjusteCompet",
+            "IndCredPresIbsZfm",
+        ),
+        False,
+    )
+    return base | verdadeiros
+
+
 TABELAS = r.Tabelas(
     cst={
-        "000": {
-            "IndDiferimento": False,
-            "IndReducaoAliq": False,
-            "IndExigeTrib": True,
-            "IndMonofasica": False,
-        },
-        "400": {
-            "IndDiferimento": False,
-            "IndReducaoAliq": False,
-            "IndExigeTrib": False,
-            "IndMonofasica": False,
-        },
-        "510": {
-            "IndDiferimento": True,
-            "IndReducaoAliq": True,
-            "IndExigeTrib": True,
-            "IndMonofasica": False,
-        },
-        "620": {
-            "IndDiferimento": False,
-            "IndReducaoAliq": False,
-            "IndExigeTrib": False,
-            "IndMonofasica": True,
-        },
+        "000": _cst(IndExigeTrib=True),
+        "400": _cst(),
+        "510": _cst(IndExigeTrib=True, IndDiferimento=True, IndReducaoAliq=True),
+        "620": _cst(IndMonofasica=True),
+        "800": _cst(IndTransferenciaCred=True),
+        "810": _cst(IndCredPresIbsZfm=True),
+        "811": _cst(IndAjusteCompet=True),
     },
     cclasstrib={"000001": {}, "200022": {"IndTribRegular": True}},
 )
@@ -53,7 +54,7 @@ def troca(antigo: str, novo: str) -> str:
 
 def test_documento_limpo_nao_acusa_nada() -> None:
     assert codigos(MODELO) == set()
-    assert len(r.CODIGOS) == 24 and len(set(r.CODIGOS)) == 24
+    assert len(r.CODIGOS) == 30 and len(set(r.CODIGOS)) == 30
 
 
 # (código da regra, XML mutado)
@@ -71,6 +72,29 @@ CASOS = [
         ),
     ),
     ("UB13-40", troca("<CST>000</CST><cClassTrib>", "<CST>620</CST><cClassTrib>")),
+    (
+        "UB13-44",
+        troca(
+            "</gIBSCBS></IBSCBS>", "</gIBSCBS><gTransfCred><vIBS>1.00</vIBS></gTransfCred></IBSCBS>"
+        ),
+    ),
+    ("UB13-45", troca("<CST>000</CST><cClassTrib>", "<CST>800</CST><cClassTrib>")),
+    (
+        "UB112-10",
+        troca(
+            "</gIBSCBS></IBSCBS>",
+            "</gIBSCBS><gAjusteCompet><vIBS>1.00</vIBS></gAjusteCompet></IBSCBS>",
+        ),
+    ),
+    ("UB112-20", troca("<CST>000</CST><cClassTrib>", "<CST>811</CST><cClassTrib>")),
+    (
+        "UB131-20",
+        troca(
+            "</gIBSCBS></IBSCBS>",
+            "</gIBSCBS><gCredPresIBSZFM><vCredPresIBSZFM>1.00</vCredPresIBSZFM></gCredPresIBSZFM></IBSCBS>",
+        ),
+    ),
+    ("UB131-30", troca("<CST>000</CST><cClassTrib>", "<CST>810</CST><cClassTrib>")),
     ("UB14-10", troca("<cClassTrib>000001</cClassTrib>", "<cClassTrib>999999</cClassTrib>")),
     ("UB18-10", troca("<pIBSUF>0.1000</pIBSUF>", "<pIBSUF>0.2000</pIBSUF>")),
     ("UB37-10", troca("<pIBSMun>0.0000</pIBSMun>", "<pIBSMun>0.0500</pIBSMun>")),
