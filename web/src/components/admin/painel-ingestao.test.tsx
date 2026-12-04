@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { PainelIngestao, type Ingestao } from "./painel-ingestao";
+import { PainelIngestao, hora, type Ingestao } from "./painel-ingestao";
 
 const BASE: Ingestao = {
   agenda: { hora_brasilia: 4, proxima: "2026-12-05" },
@@ -93,5 +93,14 @@ describe("PainelIngestao", () => {
     render(<PainelIngestao />);
     await user.click(await screen.findByRole("button", { name: /Atualizar agora/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent("já existe uma coleta");
+  });
+});
+
+describe("hora", () => {
+  it("usa o fuso de Brasília também para a data", () => {
+    // 00:49 UTC de 04/12 ainda é 21:49 de 03/12 em Brasília
+    expect(hora("2026-12-04T00:49:00Z")).toBe("03/12/2026 21:49");
+    expect(hora("2026-12-04T07:00:00Z")).toBe("04/12/2026 04:00");
+    expect(hora(null)).toBe("—");
   });
 });
