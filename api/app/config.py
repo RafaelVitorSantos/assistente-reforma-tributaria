@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # Chat (Fase 2). PROMPTS_DIR vazio = <repo>/prompts (local) ou /app/prompts (volume no compose).
     prompts_dir: str | None = None
     chat_max_historico: int = 20  # mensagens anteriores da conversa enviadas ao LLM
+    chat_max_simultaneos: int = 6  # turnos em andamento; acima disso o /chat responde 429
     chat_pre_carregar_embeddings: bool = (
         True  # carrega o BGE-M3 na subida (evita ~2 min na 1ª busca)
     )

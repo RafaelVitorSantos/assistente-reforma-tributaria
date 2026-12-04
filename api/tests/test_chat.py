@@ -261,6 +261,20 @@ def test_sem_credencial_do_llm_responde_503_e_entrada_invalida_422(base: Engine)
         )
 
 
+@pytest.mark.integracao
+def test_limite_de_turnos_simultaneos(cliente_basico: Any) -> None:
+    c, _llm, _ = cliente_basico
+    servico = c.app.state.chat
+    assert servico.turnos_ativos == 0
+    servico.turnos_ativos = servico.max_simultaneos  # lotado
+    r = c.post("/chat", json={"mensagem": "qual a alíquota de teste da CBS?"})
+    assert r.status_code == 429 and r.headers["Retry-After"] == "10"
+    servico.turnos_ativos = 0
+    r = c.post("/chat", json={"mensagem": "qual a alíquota de teste da CBS?"})
+    assert r.status_code == 200
+    assert servico.turnos_ativos == 0  # o turno concluído solta a vaga
+
+
 def test_ping_enquanto_o_modelo_demora(monkeypatch: pytest.MonkeyPatch) -> None:
     import asyncio
 

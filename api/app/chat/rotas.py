@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -96,7 +96,7 @@ def formatar_sse(ev: EventoChat) -> str:
     return f"event: {_NOMES[type(ev)]}\ndata: {corpo}\n\n"
 
 
-async def _com_ping(eventos: AsyncIterator[EventoChat]) -> AsyncIterator[str]:
+async def _com_ping(eventos: AsyncIterator[EventoChat]) -> AsyncGenerator[str]:
     """Consome o turno numa tarefa à parte e intercala pings; desconexão cancela o turno."""
     fila: asyncio.Queue[EventoChat | None] = asyncio.Queue()
 
@@ -126,6 +126,17 @@ async def _com_ping(eventos: AsyncIterator[EventoChat]) -> AsyncIterator[str]:
                 await tarefa
 
 
+async def _contando(servico: ServicoChat, fluxo: AsyncGenerator[str]) -> AsyncGenerator[str]:
+    """Conta o turno como ativo enquanto o fluxo existir (solta também se o cliente desconectar)."""
+    servico.turnos_ativos += 1
+    try:
+        async for parte in fluxo:
+            yield parte
+    finally:
+        servico.turnos_ativos -= 1
+        await fluxo.aclose()
+
+
 def _servico(request: Request) -> ServicoChat:
     servico: ServicoChat | None = getattr(request.app.state, "chat", None)
     if servico is None:
@@ -140,6 +151,12 @@ async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
         servico.verificar_llm()
     except ErroLLM as exc:
         raise HTTPException(503, str(exc)) from exc
+    if servico.turnos_ativos >= servico.max_simultaneos:
+        raise HTTPException(
+            429,
+            "muitas respostas em andamento; tente novamente em instantes",
+            headers={"Retry-After": "10"},
+        )
     data_ref = pedido.data_referencia or hoje()
     try:
         conversa_id, mid, anteriores = await servico.abrir(
@@ -149,7 +166,7 @@ async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
         raise HTTPException(404, "conversa não encontrada") from exc
     eventos = servico.responder(conversa_id, mid, anteriores, pedido.mensagem, data_ref)
     return StreamingResponse(
-        _com_ping(eventos),
+        _contando(servico, _com_ping(eventos)),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
