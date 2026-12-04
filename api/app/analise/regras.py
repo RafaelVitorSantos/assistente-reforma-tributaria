@@ -1,4 +1,4 @@
-"""24 regras de validação da NT 2025.002 (prova de conceito da Fase 3; ADR 0022).
+"""30 regras de validação da NT 2025.002 (prova de conceito da Fase 3; ADR 0022).
 
 Cada regra é uma função pura `(Documento, Tabelas) -> [Achado]`, com o código da regra da NT. Quem
 decide se o achado é rejeição, aviso ou informação é a situação de vigência da regra para o CRT e o
@@ -100,12 +100,38 @@ def ub13_10(doc: Documento, t: Tabelas) -> list[Achado]:
     return out
 
 
-def ub13_grupos(doc: Documento, t: Tabelas) -> list[Achado]:
-    """UB13-20/30 (grupo gIBSCBS) e UB13-39/40 (gIBSCBSMono) conforme os indicadores do CST.
+# (grupo, indicador do CST, regra "informado indevidamente", regra "não informado", mensagem,
+#  dispensa o "não informado" na perda em estoque)
+_GRUPOS_POR_CST = (
+    ("gIBSCBS", "IndExigeTrib", "UB13-20", "UB13-30", "gIBSCBS", True),
+    ("gIBSCBSMono", "IndMonofasica", "UB13-39", "UB13-40", "gIBSCBSMono", True),
+    (
+        "gTransfCred",
+        "IndTransferenciaCred",
+        "UB13-44",
+        "UB13-45",
+        "de transferência de crédito",
+        False,
+    ),
+    ("gAjusteCompet", "IndAjusteCompet", "UB112-10", "UB112-20", "de Ajuste de Competência", False),
+    (
+        "gCredPresIBSZFM",
+        "IndCredPresIbsZfm",
+        "UB131-20",
+        "UB131-30",
+        "de crédito presumido do IBS na ZFM",
+        False,
+    ),
+)
 
-    ind_gIBSCBS = IndExigeTrib e ind_gIBSCBSMono = IndMonofasica da tabela de CST. As regras de
-    "não informado" (UB13-30 e UB13-40) não valem em nota de débito de perda em estoque
-    (tpNFDebito = 07).
+
+def grupos_por_cst(doc: Documento, t: Tabelas) -> list[Achado]:
+    """Presença dos grupos do IBSCBS conforme os indicadores do CST (tabela do IT 2025.002).
+
+    ind_gIBSCBS = IndExigeTrib, ind_gIBSCBSMono = IndMonofasica, ind_gTransfCred =
+    IndTransferenciaCred, ind_gAjusteCompet = IndAjusteCompet e ind_gCredPresIBSZFM =
+    IndCredPresIbsZfm. UB13-30 e UB13-40 ("não informado") não valem em nota de débito de perda
+    em estoque (tpNFDebito = 07). Tabela sem o indicador não é julgada.
     """
     out = []
     perda_estoque = doc.tp_nf_debito == "07"
@@ -114,18 +140,15 @@ def ub13_grupos(doc: Documento, t: Tabelas) -> list[Achado]:
         if not info or i.ibscbs is None:
             continue
         cst = i.ibscbs.txt("CST")
-        for grupo, indicador, proibido, exigido, rotulo in (
-            ("gIBSCBS", "IndExigeTrib", "UB13-20", "UB13-30", "gIBSCBS"),
-            ("gIBSCBSMono", "IndMonofasica", "UB13-39", "UB13-40", "gIBSCBSMono"),
-        ):
-            if indicador not in info:  # tabela sem o indicador: não há como julgar o grupo
+        for grupo, indicador, indevido, exigido, rotulo, dispensa_perda in _GRUPOS_POR_CST:
+            if indicador not in info:
                 continue
             presente = i.ibscbs.tem(grupo)
             permite = bool(info[indicador])
             if presente and not permite:
                 msg = f"Grupo {rotulo} informado indevidamente"
-                out.append(Achado(proibido, msg, i.n, _caminho(i, grupo), f"CST {cst}"))
-            elif not presente and permite and not perda_estoque:
+                out.append(Achado(indevido, msg, i.n, _caminho(i, grupo), f"CST {cst}"))
+            elif not presente and permite and not (dispensa_perda and perda_estoque):
                 msg = f"Grupo {rotulo} não informado"
                 out.append(Achado(exigido, msg, i.n, _caminho(i, grupo), f"CST {cst}"))
     return out
@@ -414,7 +437,21 @@ Regra = Callable[[Documento, Tabelas], list[Achado]]
 REGRAS: list[tuple[Regra, tuple[str, ...]]] = [
     (ub12_10, ("UB12-10",)),
     (ub13_10, ("UB13-10",)),
-    (ub13_grupos, ("UB13-20", "UB13-30", "UB13-39", "UB13-40")),
+    (
+        grupos_por_cst,
+        (
+            "UB13-20",
+            "UB13-30",
+            "UB13-39",
+            "UB13-40",
+            "UB13-44",
+            "UB13-45",
+            "UB112-10",
+            "UB112-20",
+            "UB131-20",
+            "UB131-30",
+        ),
+    ),
     (ub14_10, ("UB14-10",)),
     (ub18_10, ("UB18-10",)),
     (ub37_10, ("UB37-10",)),
@@ -432,7 +469,7 @@ REGRAS: list[tuple[Regra, tuple[str, ...]]] = [
     (w47_10, ("W47-10",)),
     (w53_10, ("W53-10",)),
 ]
-CODIGOS = tuple(c for _f, cs in REGRAS for c in cs)  # 24 regras
+CODIGOS = tuple(c for _f, cs in REGRAS for c in cs)  # 30 regras
 
 
 def aplicar(doc: Documento, t: Tabelas) -> list[Achado]:
@@ -450,7 +487,7 @@ LIMITES = [
     "mesma área incentivada (ZFM/ALC, exceção 3 da UB56-10); documento referenciado emitido antes "
     "de 2027 (UB12-10); produtos da tabela ANP de combustíveis (a UB12-10 dispensa o item que tem "
     "cProdANP).",
-    "Cobertura: 24 das regras da NT 2025.002 (grupo IBSCBS dos itens e totais do IBS/CBS). As "
+    "Cobertura: 30 das regras da NT 2025.002 (grupo IBSCBS dos itens e totais do IBS/CBS). As "
     "demais regras da NT, o Imposto Seletivo e a assinatura digital não são verificados.",
 ]
 
