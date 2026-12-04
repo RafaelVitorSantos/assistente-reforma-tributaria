@@ -151,6 +151,8 @@ class ServicoChat:
         self._sm = sessionmaker
         self._embeddings = embeddings
         self._settings = settings
+        self.turnos_ativos = 0
+        self.max_simultaneos = settings.chat_max_simultaneos
         self._fabrica_llm = llm
         self._llm: LLMProvider | None = None
         self._system = system
