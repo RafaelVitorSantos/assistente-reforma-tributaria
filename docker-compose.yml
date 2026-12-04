@@ -3,6 +3,7 @@ name: chatrt
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-chatrt}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chatrt}
@@ -31,6 +32,7 @@ services:
 
   api:
     build: ./api
+    restart: unless-stopped
     env_file: .env
     environment:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-chatrt}:${POSTGRES_PASSWORD:-chatrt}@postgres:5432/${POSTGRES_DB:-chatrt}
@@ -52,6 +54,7 @@ services:
 
   web:
     build: ./web
+    restart: unless-stopped
     environment:
       API_URL: http://api:8000
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}

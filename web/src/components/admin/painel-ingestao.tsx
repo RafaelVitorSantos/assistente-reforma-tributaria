@@ -47,10 +47,19 @@ export function linhasVisiveis(log: LinhaLog[], todas: boolean): LinhaLog[] {
   return todas || doColetor.length === 0 ? log : doColetor;
 }
 
-function hora(iso: string | null): string {
+/** Data e hora em Brasília (o banco guarda em UTC: a data também tem de sair do fuso certo). */
+export function hora(iso: string | null): string {
   if (!iso) return "—";
-  const d = new Date(iso);
-  return `${dataBr(iso.slice(0, 10))} ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone: "America/Sao_Paulo" })}`;
+  return new Intl.DateTimeFormat("pt-BR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: "America/Sao_Paulo",
+  })
+    .format(new Date(iso))
+    .replace(", ", " ");
 }
 
 function nomeDaFonte(f: string): string {
