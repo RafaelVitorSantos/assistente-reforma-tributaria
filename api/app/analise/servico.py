@@ -22,6 +22,10 @@ from app.analise import regras as r
 from app.analise.leitura import Documento, ErroXml, ler
 from app.analise.xsd import PACOTE, validar
 
+# A leitura e o XSD gastam CPU (segundos num documento grande): no máximo 4 análises ao mesmo
+# tempo; as demais esperam a vez em vez de disputar o processador com o chat e a busca.
+_ANALISES_SIMULTANEAS = asyncio.Semaphore(4)
+
 SEVERIDADES = {"erro": "🔴", "aviso": "🟡", "info": "🔵"}
 
 _SQL_TABELAS = """
@@ -96,8 +100,9 @@ async def analisar(
     sessionmaker: async_sessionmaker[AsyncSession], conteudo: bytes, data_referencia: date
 ) -> dict[str, Any]:
     """Analisa o XML e devolve o resultado estruturado (sem gravar). Levanta ErroXml."""
-    doc = await asyncio.to_thread(ler, conteudo)
-    erros_xsd, sem_assinatura = await asyncio.to_thread(validar, doc.raiz)
+    async with _ANALISES_SIMULTANEAS:
+        doc = await asyncio.to_thread(ler, conteudo)
+        erros_xsd, sem_assinatura = await asyncio.to_thread(validar, doc.raiz)
     async with sessionmaker() as s:
         tabelas = await _tabelas(s, data_referencia)
         achados_brutos = r.aplicar(doc, tabelas)

@@ -32,3 +32,6 @@ data/
 .idea/
 .DS_Store
 Thumbs.db
+
+# cópias do banco
+backups/
