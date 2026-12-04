@@ -97,12 +97,13 @@ def cliente(banco_migrado: Engine) -> Iterator[TestClient]:
 def test_fontes_com_situacao_na_data(base: dict[str, int], cliente: TestClient) -> None:
     r = cliente.get("/fontes", params={"data": "2026-03-01"}).json()
     por_id = {f["identificador"]: f for f in r["fontes"]}
-    assert list(por_id) == ["LC FONTE", "NT TESTE"]  # lei antes de NT
+    assert sorted(por_id) == ["LC FONTE", "NT TESTE"]
     lei = [(v["versao"], v["situacao"]) for v in por_id["LC FONTE"]["versoes"]]
     assert lei == [("coleta-1", "substituida"), ("coleta-2", "vigente")]
     nt = [(v["versao"], v["situacao"]) for v in por_id["NT TESTE"]["versoes"]]
     assert nt == [("1.00", "vigente"), ("1.10", "futura")]
-    depois = cliente.get("/fontes", params={"data": "2026-07-01"}).json()["fontes"][1]
+    depois = cliente.get("/fontes", params={"data": "2026-07-01"}).json()["fontes"]
+    depois = next(f for f in depois if f["identificador"] == "NT TESTE")
     assert [v["situacao"] for v in depois["versoes"]] == ["encerrada", "vigente"]
 
 
@@ -122,7 +123,8 @@ def test_diff_entre_versoes(base: dict[str, int], cliente: TestClient) -> None:
         "Regra AA01-10 nova",
     )
     assert cliente.get("/fontes/diff", params={"de": base["v1"], "para": 999}).status_code == 404
-    lei = cliente.get("/fontes", params={"data": "2026-03-01"}).json()["fontes"][0]
+    fontes = cliente.get("/fontes", params={"data": "2026-03-01"}).json()["fontes"]
+    lei = next(f for f in fontes if f["identificador"] == "LC FONTE")
     outro = lei["versoes"][1]["documento_id"]
     assert cliente.get("/fontes/diff", params={"de": base["v1"], "para": outro}).status_code == 422
 
@@ -156,3 +158,33 @@ def test_documento_citado(base: dict[str, int], cliente: TestClient) -> None:
     )
     assert [(v["versao"], v["atual"]) for v in d["versoes"]] == [("1.00", False), ("1.10", True)]
     assert cliente.get("/documentos/999999").status_code == 404
+
+
+def test_ordem_mais_recente_primeiro() -> None:
+    from datetime import date
+
+    from app.fontes.rotas import _chave_fonte
+
+    def f(ident: str, *datas: date | None) -> dict[str, object]:
+        return {"identificador": ident, "versoes": [{"data_publicacao": d} for d in datas]}
+
+    fontes = [
+        f("EC 132/2023", date(2023, 12, 21)),
+        f("Aviso Portal DF-e 466", date(2019, 12, 10)),
+        f("NT 2026.005", date(2026, 10, 30), date(2026, 12, 2)),  # versão mais nova conta
+        f("Aviso Portal DF-e 3022", date(2026, 11, 12)),
+        f("LC 235/2026"),  # sem data: no fim
+        f("LC 214/2025", date(2025, 1, 16)),
+    ]
+    ordem = [x["identificador"] for x in sorted(fontes, key=_chave_fonte)]  # type: ignore[arg-type]
+    assert ordem == [
+        "NT 2026.005",
+        "Aviso Portal DF-e 3022",
+        "LC 214/2025",
+        "EC 132/2023",
+        "Aviso Portal DF-e 466",
+        "LC 235/2026",
+    ]
+    # empate de data: ordem natural (9 antes de 10)
+    mesmo = [f("Aviso 10", date(2026, 1, 1)), f("Aviso 9", date(2026, 1, 1))]
+    assert [x["identificador"] for x in sorted(mesmo, key=_chave_fonte)] == ["Aviso 9", "Aviso 10"]  # type: ignore[arg-type]
