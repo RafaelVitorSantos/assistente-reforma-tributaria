@@ -50,22 +50,23 @@
 
 ## Resultado
 
-Ver `docs/relatorios/eval-llm.md`. Primeira rodada em 30/11/2026, com `claude-sonnet-5-5` no modo
-`agent_sdk`: 30 das 32 perguntas. A rt-031 e a rt-032 bateram no limite de uso da assinatura ("5-hour
-limit") e ficaram como não avaliadas. Uma nova tentativa em 03/12/2026 bateu no limite semanal
-(volta às 4h). Para rodar só as que faltam:
-`avaliar-chat --reaproveitar data/eval/llm-20261130-0119.json`.
+Ver `docs/relatorios/eval-llm.md`. Rodada completa em 04/12/2026, com `claude-sonnet-5-5` no modo
+`agent_sdk`, **32 de 32 perguntas** (a rt-031 e a rt-032 entraram depois, quando o limite de uso da
+assinatura renovou; as outras 30 vêm da rodada de 30/11/2026, reconferidas):
 
 | métrica | valor |
 |---|---:|
-| recuperação | 1,00 (27/27) |
-| acerto de citação | 0,96 (26/27); a rt-023 citou linhas do anexo, e não o artigo esperado |
-| abstenção correta | 1,00 (30/30) |
+| recuperação | 1,00 (29/29) |
+| acerto de citação | 0,97 (28/29); a rt-023 citou linhas do anexo, e não o artigo esperado |
+| abstenção correta | 1,00 (32/32) |
 | **citações alucinadas** | **0** |
-| citações sustentadas / conferíveis | 0,94 (117/125) |
-| frases com número, data ou código sem citação | 56 |
+| citações sustentadas / conferíveis | 0,94 (129/137) |
+| frases com número, data ou código sem citação | 61 |
 
-Das 8 citações não sustentadas, 7 são erros reais do modelo e 1 é limite da conferência:
+A rt-031 (NT 2026.008 em 20/11/2026: "não, adiada para 14/12/2026", citando o aviso) e a rt-032
+(principais temas da LC 227/2026) passaram sem citação inválida nem afirmação não sustentada.
+
+Das 8 citações não sustentadas (da rodada de 30/11), 7 são erros reais do modelo e 1 é limite da conferência:
 - rt-003: põe o CRT 4 na mesma situação do Simples, mas para ele a regra é "não aplicável";
 - rt-012 (limite da conferência): a resposta descreve a situação anterior ("era implementação
   futura"), e a conferência a lê como a situação atual;
