@@ -37,6 +37,7 @@ export const TIPO_DOCUMENTO: Record<string, string> = {
   ec: "Emenda Constitucional",
   lc: "Lei Complementar",
   lei: "Lei",
+  decreto: "Decreto",
   ato: "Ato Conjunto",
   nt: "Nota Técnica",
   tabela: "Tabela",

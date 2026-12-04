@@ -149,3 +149,17 @@ def test_canal_exato_pela_chave(base_busca: Engine) -> None:
 
     chave, canais = asyncio.run(rodar())
     assert chave == "art31" and canais.get("exato") == 1
+
+
+def test_hierarquia_rebaixa_o_decreto_sem_excluir_nada() -> None:
+    from app.busca.busca import PENALIDADE_HIERARQUIA, _rebaixar
+
+    tipos = {1: "decreto", 2: "decreto", 3: "lc", 4: "lc", 5: "nt"}
+    ids = [1, 2, 3, 4, 5]
+    assert PENALIDADE_HIERARQUIA["decreto"] >= 3
+    # com penalidade maior que a lista, o decreto vai para o fim, na mesma ordem relativa
+    assert _rebaixar(ids, tipos) == [3, 4, 5, 1, 2]
+    # sem decreto na lista, nada muda
+    assert _rebaixar([3, 4, 5], tipos) == [3, 4, 5]
+    # ninguém some
+    assert sorted(_rebaixar(ids, tipos)) == ids

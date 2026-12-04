@@ -30,7 +30,12 @@ MESES = [
     "novembro",
     "dezembro",
 ]
-NOME_TIPO = {"lc": "Lei Complementar", "ec": "Emenda Constitucional", "lei": "Lei"}
+NOME_TIPO = {
+    "lc": "Lei Complementar",
+    "ec": "Emenda Constitucional",
+    "lei": "Lei",
+    "decreto": "Decreto",
+}
 NIVEIS = ("livro", "parte", "titulo", "capitulo")
 
 

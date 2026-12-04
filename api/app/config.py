@@ -34,7 +34,7 @@ class Settings(BaseSettings):
     # Busca híbrida (Fase 2). Reranker desligado por padrão: só liga se o eval de recuperação
     # melhorar.
     busca_k: int = 12  # trechos enviados ao LLM (8 a 15, PROMPT.md)
-    busca_candidatos: int = 50  # por canal, antes da fusão
+    busca_candidatos: int = 80  # por canal, antes da fusão (50 até o Decreto 12.955; ADR 0024)
     # normalização do ts_rank_cd (bits do PostgreSQL: 1 = log do tamanho, 2 = tamanho, 32 = r/(r+1))
     busca_norma_texto: int = 34  # 2|32: divide pelo tamanho (eval de recuperação, 29/11/2026)
     # penalidade suave por comprimento na cobertura: cobertura / (1 + ln(1 + tamanho/escala))
