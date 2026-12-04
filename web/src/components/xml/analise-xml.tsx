@@ -103,7 +103,7 @@ export function AnaliseXml() {
       <div>
         <h1 className="text-xl font-semibold tracking-tight">Análise de XML (NF-e e NFC-e)</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          Validação determinística, sem IA: leitura, XSD do leiaute, 20 regras da NT 2025.002 e recálculo do IBS e da CBS.
+          Validação determinística, sem IA: leitura, XSD do leiaute, regras da NT 2025.002 e recálculo do IBS e da CBS.
           O XML não é guardado: só o resultado, com CPF e CNPJ mascarados.
         </p>
       </div>
