@@ -47,6 +47,12 @@
 - A primeira coleta agendada rodou sozinha ao subir o contêiner e acusou o problema de TLS
   (`tabelas` e `nts` em falha), corrigido no item 6.
 
+## NTs fora do escopo
+
+As 17 NTs que o Portal NF-e lista desde 2025 e que a base não configura foram lidas em 04/12/2026
+(início de cada PDF): nenhuma trata de IBS/CBS/IS. Elas ficam em `NTS_FORA_DO_ESCOPO`
+(`coletor.py`), com o motivo, e saem da curadoria; só NT realmente nova aparece lá.
+
 ## Primeira execução (base vazia)
 
 O comando `corpus` roda os mesmos passos na ordem de dependência: leis, atos, tabelas, NTs, avisos e

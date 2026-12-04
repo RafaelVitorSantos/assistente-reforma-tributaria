@@ -32,6 +32,29 @@ log = logging.getLogger(__name__)
 BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
 HORA_PADRAO = 4  # coleta diária às 04:00 de Brasília
 DESDE = date(2025, 1, 1)  # NTs mais antigas não entram na curadoria
+
+# NTs do Portal NF-e fora do escopo (reforma tributária do consumo), com o motivo. Conferido em
+# 04/12/2026 lendo o início de cada PDF: nenhuma trata de IBS/CBS/IS (no máximo 2 menções).
+# Uma NT que sair daqui precisa de entrada em FONTES_NT (CRTs, histórico).
+NTS_FORA_DO_ESCOPO: dict[str, str] = {
+    "2014.001": "EPEC (evento prévio de emissão em contingência)",
+    "2014.002": "serviço de distribuição de DF-e",
+    "2018.005": "leiaute geral NF-e/NFC-e (anterior à reforma)",
+    "2019.001": "regras de validação gerais (anteriores à reforma)",
+    "2020.001": "manifestação do destinatário",
+    "2021.002": "Nota Fiscal Fácil",
+    "2021.003": "validação de GTIN",
+    "2022.002": "equiparação à exportação e outras regras gerais",
+    "2023.001": "tributação monofásica sobre combustíveis (ICMS)",
+    "2023.002": "emitente pessoa física com IE (NFC-e)",
+    "2023.003": "regras de CFOP para NFC-e",
+    "2024.003": "produtos da agricultura, pecuária e produção florestal",
+    "2025.001": "QR-Code v3 da NFC-e e resposta síncrona de lote",
+    "2026.001": "provedor de assinatura e autorização (PAA)",
+    "2026.003": "DANFE Simplificado Tipo 2",
+    "2026.004": "CNPJ alfanumérico (NF-e); a 2026.004 do valor líquido é de outros modelos",
+    "2026.009": "alteração de regra de validação de CFOP",
+}
 MAX_SAIDA = 6000  # caracteres da saída de cada passo guardados no log
 
 
@@ -115,7 +138,7 @@ def _passo_nts(origem: str) -> list[str]:
     # só NTs publicadas desde 2025 (o escopo é a reforma tributária): as antigas do portal não
     # são novidade nem pedem decisão
     recentes = {i.numero for i in itens if i.vigente and i.publicacao and i.publicacao >= DESDE}
-    novas = sorted(recentes - set(FONTES_NT))
+    novas = sorted(recentes - set(FONTES_NT) - set(NTS_FORA_DO_ESCOPO))
     cmd_ingerir_nt(argparse.Namespace(nt=None, origem=origem))
     return [
         f"NT {n} está no Portal NF-e e não está configurada em FONTES_NT (CRTs, histórico): "
