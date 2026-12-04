@@ -120,3 +120,26 @@ def test_curadoria_de_nt_so_das_recentes(monkeypatch: pytest.MonkeyPatch) -> Non
     monkeypatch.setattr(cli, "cmd_ingerir_nt", lambda _args: None)
     pendentes = coletor._passo_nts("manual")
     assert len(pendentes) == 1 and "NT 2026.099" in pendentes[0]
+
+
+def test_corpus_inicial_na_ordem_certa_e_sem_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:
+    import argparse
+
+    import chatrt_ingest.__main__ as cli
+
+    rodados: list[str] = []
+
+    def passo(nome: str):  # type: ignore[no-untyped-def]
+        return lambda _o: rodados.append(nome)
+
+    nomes = [n for n, _ in coletor.CORPUS_INICIAL]
+    # atos antes das NTs (camada legal do Simples) e tabelas depois das leis
+    assert nomes == ["leis", "atos", "tabelas", "nts", "avisos", "embeddings"]
+    monkeypatch.setattr(coletor, "CORPUS_INICIAL", [(n, passo(n)) for n in nomes])
+    monkeypatch.setattr(
+        coletor,
+        "coletar",
+        lambda _e, _o, passos: [coletor.ResultadoPasso(n, "sucesso") for n, _ in passos],
+    )
+    monkeypatch.setattr(cli, "_engine", lambda: None)
+    cli.cmd_corpus(argparse.Namespace(sem_embeddings=True))  # não levanta

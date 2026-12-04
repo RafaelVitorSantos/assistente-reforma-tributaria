@@ -124,6 +124,13 @@ def _passo_nts(origem: str) -> list[str]:
     ]
 
 
+def _passo_atos(_origem: str) -> list[str] | None:
+    from chatrt_ingest.__main__ import cmd_ingerir_atos
+
+    cmd_ingerir_atos(argparse.Namespace(forcar=False))
+    return None
+
+
 def _passo_tabelas(_origem: str) -> list[str] | None:
     from chatrt_ingest.__main__ import cmd_ingerir_tabelas
 
@@ -155,6 +162,18 @@ PASSOS: list[tuple[str, Callable[[str], list[str] | None]]] = [
 ]
 
 
+# Corpus inicial (base vazia): a ordem importa. Os atos entram antes das NTs (a NT 2026.005 liga a
+# camada legal do Simples), e as tabelas depois das leis (as linhas apontam para a LC 214).
+CORPUS_INICIAL: list[tuple[str, Callable[[str], list[str] | None]]] = [
+    ("leis", _passo_leis),
+    ("atos", _passo_atos),
+    ("tabelas", _passo_tabelas),
+    ("nts", _passo_nts),
+    ("avisos", _passo_avisos),
+    ("embeddings", _passo_embeddings),
+]
+
+
 def _curadoria_da_saida(res: ResultadoPasso) -> list[str]:
     return [
         linha.strip().removeprefix("curadoria pendente (efeito na vigência?): ")
@@ -163,10 +182,14 @@ def _curadoria_da_saida(res: ResultadoPasso) -> list[str]:
     ]
 
 
-def coletar(engine: Engine, origem: str = "agendada") -> list[ResultadoPasso]:
+def coletar(
+    engine: Engine,
+    origem: str = "agendada",
+    passos: list[tuple[str, Callable[[str], list[str] | None]]] | None = None,
+) -> list[ResultadoPasso]:
     """Um ciclo completo. Cada passo é independente: se as leis falham, as NTs ainda rodam."""
     resultados = []
-    for nome, fn in PASSOS:
+    for nome, fn in PASSOS if passos is None else passos:
         res = _executar(engine, nome, origem, lambda fn=fn: fn(origem))  # type: ignore[misc]
         if nome == "avisos" and not res.curadoria:
             res.curadoria = _curadoria_da_saida(res)

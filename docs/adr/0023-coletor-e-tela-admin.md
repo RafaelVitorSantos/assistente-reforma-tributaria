@@ -47,6 +47,15 @@
 - A primeira coleta agendada rodou sozinha ao subir o contêiner e acusou o problema de TLS
   (`tabelas` e `nts` em falha), corrigido no item 6.
 
+## Primeira execução (base vazia)
+
+O comando `corpus` roda os mesmos passos na ordem de dependência: leis, atos, tabelas, NTs, avisos e
+embeddings (os atos antes das NTs, porque a NT 2026.005 liga a camada legal do Simples; as tabelas
+depois das leis). Antes desta fase ele só ingeria as leis. Testado em 04/12/2026 num banco novo,
+dentro do contêiner, com `--sem-embeddings`: **13,5 min** (NTs: 13 min), 32 NTs, 32 avisos e **32.496
+linhas de `regra_vigencia`, idêntico à base principal**. Os embeddings à parte levam horas em CPU
+(~36 textos/min; ~13 mil textos), e a busca por texto e por dispositivo já funciona sem eles.
+
 ## Fora do escopo desta fase
 
 - **`make eval` no CI:** o eval de recuperação e o do LLM precisam do corpus ingerido e, o do LLM, de
