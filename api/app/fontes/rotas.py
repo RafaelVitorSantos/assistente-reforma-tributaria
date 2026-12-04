@@ -12,6 +12,7 @@ Somente leitura, sobre dados públicos da base.
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Any
 
@@ -34,7 +35,31 @@ _SQL_FONTES = """
     ORDER BY d.tipo, d.identificador, d.data_publicacao NULLS FIRST, d.id
 """
 
-_ORDEM_TIPO = {"ec": 0, "lc": 1, "lei": 2, "ato": 3, "nt": 4, "tabela": 5}
+
+def _chave_natural(identificador: str) -> list[tuple[int, int, str]]:
+    """Ordem natural: "Aviso 466" vem antes de "Aviso 3022"; "LC 9/2020" antes de "LC 10/2020"."""
+    return [
+        (0, int(p), "") if p.isdigit() else (1, 0, p.lower())
+        for p in re.split(r"(\d+)", identificador)
+        if p
+    ]
+
+
+def _chave_fonte(g: dict[str, Any]) -> tuple[int, int, list[tuple[int, int, str]]]:
+    """Mais recente primeiro: pela data de publicação da versão mais nova de cada fonte.
+
+    Fonte sem nenhuma data vai para o fim. Empate: ordem natural do identificador.
+    """
+    datas = [v["data_publicacao"] for v in g["versoes"] if v["data_publicacao"]]
+    return (
+        (0, -max(datas).toordinal(), _chave_natural(g["identificador"]))
+        if datas
+        else (
+            1,
+            0,
+            _chave_natural(g["identificador"]),
+        )
+    )
 
 
 def situacao_versao(r: Any, data_ref: date) -> str:
@@ -87,9 +112,7 @@ async def fontes(request: Request, data: date | None = None) -> dict[str, Any]:
                 "url_oficial": r.url_oficial,
             }
         )
-    lista = sorted(
-        grupos.values(), key=lambda g: (_ORDEM_TIPO.get(g["tipo"], 9), g["identificador"])
-    )
+    lista = sorted(grupos.values(), key=_chave_fonte)
     return {"data_referencia": data_ref, "fontes": lista}
 
 
