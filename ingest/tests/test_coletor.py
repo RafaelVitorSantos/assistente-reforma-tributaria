@@ -113,6 +113,7 @@ def test_curadoria_de_nt_so_das_recentes(monkeypatch: pytest.MonkeyPatch) -> Non
         portal_nfe.ItemPortal("2026.099", "1.0", date(2026, 11, 20), "u", True, "NT nova"),
         portal_nfe.ItemPortal("2026.005", "1.0", date(2026, 10, 30), "u", True, "já configurada"),
         portal_nfe.ItemPortal("2026.098", "1.0", date(2026, 10, 1), "u", False, "fora de vigor"),
+        portal_nfe.ItemPortal("2026.003", "1.0", date(2026, 5, 25), "u", True, "fora do escopo"),
     ]
     monkeypatch.setattr(portal_nfe.PortalNFe, "listar", lambda *_a, **_k: itens)
     import chatrt_ingest.__main__ as cli
