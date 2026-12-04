@@ -7,15 +7,61 @@ fiscais eletrônicos. Especificação completa: [PROMPT.md](PROMPT.md). Decisõe
 |------------|-----------------------------------------------------------------|
 | `api/`     | FastAPI (Python 3.12), migrations Alembic, testes pytest        |
 | `web/`     | Next.js 16 + Tailwind + shadcn/ui, testes vitest                |
-| `ingest/`  | coleta e ingestão do corpus (Fase 1)                            |
+| `ingest/`  | coleta, ingestão do corpus e coletor agendado (Fases 1 e 4)     |
 | `prompts/` | prompts do LLM, carregados de arquivo                           |
-| `eval/`    | conjunto-ouro e avaliação (`make eval`, Fase 4)                 |
+| `eval/`    | conjunto-ouro e avaliação (`make eval`)                         |
 
 > **Self-hosted.** Não há demo pública: cada pessoa roda localmente, com as próprias credenciais.
 > Decisão em [docs/adr/0009](docs/adr/0009-distribuicao-self-hosted-e-llm-provider.md).
 
-<!-- TODO(Fase 5): GIF/vídeo de demonstração e capturas de tela (chat com chips de citação, painel
-lateral do dispositivo, seletor de data, diagnóstico de XML). Ver docs/backlog.md. -->
+![Demonstração: pergunta com chips de citação, painel da fonte, explorador, análise de XML e ingestão](docs/img/demo.gif)
+
+| | |
+|---|---|
+| ![Chat com chips de citação](docs/img/chat.png) **Chat:** cada afirmação cita a fonte; os chips abrem o trecho. | ![Painel da fonte](docs/img/painel-fonte.png) **Painel da fonte:** texto, norma, vigência na data escolhida, link oficial e histórico de versões. |
+| ![Explorador de fontes](docs/img/fontes.png) **Fontes:** versões e situação de cada norma e NT na data. | ![Diff entre versões de NT](docs/img/diff-nt.png) **Diff** entre duas versões de uma NT, por regra e por palavra. |
+| ![Análise de XML](docs/img/analise-xml.png) **Análise de XML:** achados com a regra da NT, valor encontrado e esperado. | ![Ingestão](docs/img/ingestao.png) **Ingestão:** log do coletor, agenda e curadoria pendente. |
+
+## Primeira execução
+
+Do zero até a primeira resposta. O caminho completo leva **de uma a várias horas**, quase todas na
+geração dos embeddings em CPU (o resto é download e leitura das fontes).
+
+1. **Credencial do Claude** (uma das duas, ver [Pré-requisitos](#pré-requisitos)):
+   `claude setup-token` e `CLAUDE_CODE_OAUTH_TOKEN` no `.env`, ou `LLM_PROVIDER=api` com
+   `ANTHROPIC_API_KEY`. Confira sem exibir o valor: `grep -c "^CLAUDE_CODE_OAUTH_TOKEN=." .env`.
+2. **Subir a stack:**
+   ```bash
+   cp .env.example .env
+   docker compose up -d --build        # 5 a 10 min no primeiro build (torch CPU)
+   docker compose ps                   # postgres, api, web e coletor "running"
+   ```
+   Na primeira subida, a API baixa o modelo de embeddings BGE-M3 (~2,2 GB) para o volume
+   `hfcache`; acompanhe com `docker compose logs -f api` até `modelo de embeddings carregado`.
+3. **Carregar o corpus** (a base começa vazia):
+   ```bash
+   docker compose run --rm coletor python -m chatrt_ingest corpus --sem-embeddings   # ~15 min
+   docker compose run --rm coletor python -m chatrt_ingest embutir                   # horas, retomável
+   ```
+   O primeiro comando baixa e lê as leis, os atos, as tabelas, as NTs e os avisos, nessa ordem. O
+   segundo gera os vetores: medimos cerca de 36 textos por minuto com 6 threads, e o corpus tem
+   ~13 mil textos, então conte com horas. Dá para **usar o chat enquanto isso**: a busca por texto e
+   por dispositivo já funciona, e a busca por significado melhora conforme os vetores saem. Se
+   interromper, rode de novo: continua de onde parou. Depois, o `coletor` mantém tudo atualizado
+   sozinho (todo dia depois das 04:00) e não recalcula vetor de texto idêntico.
+4. **Usar:** <http://localhost:3001>. Perguntas para começar estão na tela inicial; **Análise de XML**
+   recebe NF-e e NFC-e; **Ingestão** mostra o que o coletor fez.
+5. **Conferir a qualidade (opcional):** `python -m chatrt_ingest conferir-eval` e
+   `avaliar-busca` (sem custo) e `avaliar-chat` (uma chamada ao Claude por pergunta).
+
+**Se algo não funciona**
+
+| sintoma | causa provável |
+|---|---|
+| "O limite de uso do Claude desta instalação foi atingido" | limite da assinatura (ou da chave); renova no horário mostrado na mensagem |
+| `/chat` responde 503 | credencial do Claude ausente no `.env` (a mensagem diz qual) |
+| resposta sem citação do trecho esperado logo depois da instalação | os embeddings ainda não terminaram (passo 3) |
+| coleta falha com erro de certificado | veja o [ADR 0023](docs/adr/0023-coletor-e-tela-admin.md), item 6 |
 
 ## Pré-requisitos
 

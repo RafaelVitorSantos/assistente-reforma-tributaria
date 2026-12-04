@@ -3,7 +3,7 @@
     python -m chatrt_ingest rascunho-vigencia [--fonte lc214 ...] [--sobrescrever]
     python -m chatrt_ingest ingerir [--fonte lc214 ...] [--arquivo pagina.htm]
     python -m chatrt_ingest embutir [--lote 256] [--semear-cache]
-    python -m chatrt_ingest corpus            # ingere o corpus inicial na ordem certa e embute
+    python -m chatrt_ingest corpus [--sem-embeddings]  # corpus inicial completo, na ordem certa
     python -m chatrt_ingest ingerir-nt [--nt 2025.002 ...]  # todas as versões, do Portal NF-e
     python -m chatrt_ingest ingerir-avisos [--arquivo pagina.html]  # avisos do Portal DF-e
     python -m chatrt_ingest coletar [--origem manual]  # um ciclo de coleta (Fase 4)
@@ -291,6 +291,7 @@ def cmd_ingerir_tabelas(args: argparse.Namespace) -> None:
     item = max(itens, key=lambda i: chave_versao(i.versao))
     destino = DIR_BRUTO / "portal_nfe" / f"it2025.002_v{item.versao}.pdf"
     if not destino.exists():
+        destino.parent.mkdir(parents=True, exist_ok=True)  # base vazia: a pasta ainda não existe
         destino.write_bytes(portal.baixar_pdf(item.url))
     classificacao = baixar(URL_SVRS_CLASSIFICACAO).decode("utf-8")
     credito = baixar(URL_SVRS_CREDITO).decode("utf-8")
@@ -340,6 +341,20 @@ def cmd_coletar(args: argparse.Namespace) -> None:
         print(f"{r.passo}: {r.status} ({r.documentos_novos} documentos novos) {r.mensagem or ''}")
         for c in r.curadoria:
             print(f"   curadoria pendente: {c}")
+    if any(r.status == "falha" for r in resultados):
+        sys.exit(1)
+
+
+def cmd_corpus(args: argparse.Namespace) -> None:
+    """Corpus inicial completo (base vazia). Retomável: o que já foi ingerido não se repete."""
+    from chatrt_ingest.coletor import CORPUS_INICIAL, coletar
+
+    passos = [p for p in CORPUS_INICIAL if not (args.sem_embeddings and p[0] == "embeddings")]
+    resultados = coletar(_engine(), "manual", passos)
+    for r in resultados:
+        print(f"{r.passo}: {r.status} ({r.documentos_novos} documentos novos) {r.mensagem or ''}")
+    if args.sem_embeddings:
+        print("embeddings não gerados: rode `python -m chatrt_ingest embutir` (retomável)")
     if any(r.status == "falha" for r in resultados):
         sys.exit(1)
 
@@ -416,8 +431,10 @@ def main(argv: list[str] | None = None) -> None:
         "ingerir-atos", help="Atos Conjuntos RFB/CGIBS 4 e 7/2026 + obrigatoriedade"
     )
     at.add_argument("--forcar", action="store_true")
-    c = sub.add_parser("corpus", help="ingere o corpus inicial e embute")
-    c.add_argument("--lote", type=int, default=256)
+    c = sub.add_parser(
+        "corpus", help="corpus inicial completo: leis, atos, tabelas, NTs, avisos e embeddings"
+    )
+    c.add_argument("--sem-embeddings", action="store_true", help="para depois, com `embutir`")
     args = p.parse_args(argv)
     if args.cmd == "rascunho-vigencia":
         cmd_rascunho(args)
@@ -454,8 +471,7 @@ def main(argv: list[str] | None = None) -> None:
     elif args.cmd == "ingerir-atos":
         cmd_ingerir_atos(args)
     else:
-        cmd_ingerir(argparse.Namespace(fonte=None, arquivo=None))
-        cmd_embutir(args)
+        cmd_corpus(args)
 
 
 if __name__ == "__main__":
