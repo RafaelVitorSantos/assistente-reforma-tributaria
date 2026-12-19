@@ -25,11 +25,16 @@ class Settings(BaseSettings):
     llm_max_tokens: int = 64000
 
     # Ver docs/adr/0005-provedor-de-embeddings.md. Padrão: BGE-M3 local (sem chave); Voyage é opção.
-    embedding_provider: Literal["bge_m3", "voyage"] = "bge_m3"
+    embedding_provider: Literal["bge_m3", "bge_m3_onnx", "voyage"] = "bge_m3_onnx"
     embedding_model: str | None = None  # vazio = padrão do provedor (BAAI/bge-m3 | voyage-4)
     # Precisa casar com a coluna `trecho.embedding vector(N)` da migration 0001.
     embedding_dim: int = 1024
     voyage_api_key: SecretStr | None = None
+    # bge_m3_onnx (ADR 0025): int8 sem torch; descarrega o modelo após `embedding_ocioso_s` sem uso.
+    embedding_onnx_dir: str = "models/bge-m3-int8"
+    embedding_onnx_repo: str | None = None  # vazio = repositório padrão do provedor
+    embedding_threads: int = 0  # 0 = automático (metade dos núcleos, entre 1 e 4)
+    embedding_ocioso_s: float = 300
 
     # Busca híbrida (Fase 2). Reranker desligado por padrão: só liga se o eval de recuperação
     # melhorar.

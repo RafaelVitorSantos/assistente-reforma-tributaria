@@ -1,0 +1,87 @@
+name: Runtime Windows (PostgreSQL + pgvector)
+
+# Monta o PostgreSQL portátil do instalador (ADR 0025): os binários oficiais da EDB + pgvector
+# compilado aqui, a partir do código-fonte. O instalador baixa o .zip gerado.
+# Manual: Actions > "Runtime Windows" > Run workflow. Com `tag`, anexa o zip a essa release.
+
+on:
+  pull_request:
+    paths: [".github/workflows/runtime-windows.yml"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release onde anexar o zip (vazio = só artefato do workflow)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  PG_VERSAO: "16.15-1"
+  PGVECTOR_TAG: "v0.8.7"
+
+jobs:
+  pgsql:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Baixar PostgreSQL (binários oficiais da EDB)
+        shell: pwsh
+        run: |
+          $url = "https://get.enterprisedb.com/postgresql/postgresql-$env:PG_VERSAO-windows-x64-binaries.zip"
+          Invoke-WebRequest $url -OutFile pg.zip
+          Expand-Archive pg.zip -DestinationPath . 
+          Get-ChildItem pgsql | Select-Object Name
+
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Compilar pgvector
+        shell: cmd
+        run: |
+          git clone --depth 1 --branch %PGVECTOR_TAG% https://github.com/pgvector/pgvector.git
+          cd pgvector
+          set "PGROOT=%GITHUB_WORKSPACE%\pgsql"
+          nmake /NOLOGO /F Makefile.win
+          nmake /NOLOGO /F Makefile.win install
+
+      - name: Enxugar (o que o instalador não usa)
+        shell: pwsh
+        run: |
+          foreach ($d in "pgAdmin 4", "StackBuilder", "symbols", "doc", "include", "installer") {
+            Remove-Item -Recurse -Force "pgsql/$d" -ErrorAction SilentlyContinue
+          }
+          "{0:N0} MB" -f ((Get-ChildItem pgsql -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+
+      - name: Teste de fumaça (initdb, extensões, dump/restore)
+        shell: pwsh
+        run: |
+          $pg = "$PWD\pgsql\bin"
+          & "$pg\initdb.exe" -D "$PWD\dados" -U chatrt --auth=trust -E UTF8 --locale=C
+          & "$pg\pg_ctl.exe" -D "$PWD\dados" -o "-p 55432" -w -l pg.log start
+          foreach ($e in "vector", "unaccent", "btree_gist", "pgcrypto") {
+            & "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U chatrt -d postgres -v ON_ERROR_STOP=1 -c "CREATE EXTENSION $e"
+            if ($LASTEXITCODE) { throw "extensão $e falhou" }
+          }
+          & "$pg\psql.exe" -h 127.0.0.1 -p 55432 -U chatrt -d postgres -v ON_ERROR_STOP=1 -c "SELECT '[1,2,3]'::vector <=> '[3,2,1]'::vector"
+          & "$pg\pg_ctl.exe" -D "$PWD\dados" -w stop
+
+      - name: Empacotar
+        shell: pwsh
+        run: |
+          Compress-Archive -Path pgsql -DestinationPath chatrt-pgsql-win-x64.zip -CompressionLevel Optimal
+          "{0:N0} MB" -f ((Get-Item chatrt-pgsql-win-x64.zip).Length / 1MB)
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chatrt-pgsql-win-x64
+          path: chatrt-pgsql-win-x64.zip
+          retention-days: 14
+
+      - name: Anexar à release
+        if: ${{ inputs.tag != '' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.tag }}" chatrt-pgsql-win-x64.zip --clobber
