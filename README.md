@@ -22,10 +22,43 @@ fiscais eletrônicos. Especificação completa: [PROMPT.md](PROMPT.md). Decisõe
 | ![Explorador de fontes](docs/img/fontes.png) **Fontes:** versões e situação de cada norma e NT na data. | ![Diff entre versões de NT](docs/img/diff-nt.png) **Diff** entre duas versões de uma NT, por regra e por palavra. |
 | ![Análise de XML](docs/img/analise-xml.png) **Análise de XML:** achados com a regra da NT, valor encontrado e esperado. | ![Ingestão](docs/img/ingestao.png) **Ingestão:** log do coletor, agenda e curadoria pendente. |
 
-## Primeira execução
+## Instalar no Windows (sem Docker, leve)
 
-Do zero até a primeira resposta. O caminho completo leva **de uma a várias horas**, quase todas na
-geração dos embeddings em CPU (o resto é download e leitura das fontes).
+Pensado para notebook comum: **sem Docker**, sem administrador, e o conjunto todo fica em ~350 MB de
+RAM com o chat parado (o modelo de busca, ~1 GB, só ocupa memória enquanto alguém conversa e sai
+sozinho depois de 5 minutos). A instalação leva alguns minutos, porque o corpus já vem indexado.
+
+No PowerShell:
+
+```powershell
+irm https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest/download/instalar.ps1 | iex
+```
+
+Ou baixe e dê dois cliques em `Instalar-ChatRT.bat`, da mesma página de [releases](https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest).
+
+O instalador baixa (~1 GB, com conferência de SHA-256) e configura Python, Node, PostgreSQL com
+pgvector, o modelo de busca e o corpus, pergunta como acessar o Claude (assinatura ou chave de API) e
+cria os atalhos **ChatRT** e **ChatRT - Parar**. Depois é só abrir o atalho. Requisitos: Windows 10 ou
+11 de 64 bits, 6 GB livres em disco, 4 GB de RAM (8 GB recomendado).
+
+| comando (`%LOCALAPPDATA%\ChatRT\app\instalador\chatrt.ps1 <comando>`) | faz |
+|---|---|
+| `abrir` | liga tudo e abre o navegador (é o atalho "ChatRT") |
+| `parar` | desliga tudo, faz backup diário e libera a memória |
+| `status` | o que está no ar e quanta memória usa |
+| `configurar` | troca a credencial do Claude (assinatura ↔ chave de API) |
+| `atualizar` | atualiza código e site; banco, conversas e credencial ficam |
+| `coletar` | roda a coleta das fontes oficiais agora |
+| `backup` · `desinstalar` | cópia do banco · remove tudo |
+
+Para o **menor consumo**, use `LLM_PROVIDER=api` (chave da Anthropic): o modo assinatura abre o CLI do
+Claude Code a cada pergunta (~300 MB, passageiro). Decisões e medições: [ADR 0025](docs/adr/0025-instalacao-leve-sem-docker.md).
+Quem mantém o projeto gera os arquivos da release com `instalador/empacotar.ps1`.
+
+## Primeira execução com Docker (desenvolvimento, Linux e macOS)
+
+Do zero até a primeira resposta, **construindo o corpus você mesmo**. Leva **de uma a várias horas**,
+quase todas na geração dos embeddings em CPU. (No instalador do Windows o corpus já vem indexado.)
 
 1. **Credencial do Claude** (uma das duas, ver [Pré-requisitos](#pré-requisitos)):
    `claude setup-token` e `CLAUDE_CODE_OAUTH_TOKEN` no `.env`, ou `LLM_PROVIDER=api` com
@@ -33,10 +66,10 @@ geração dos embeddings em CPU (o resto é download e leitura das fontes).
 2. **Subir a stack:**
    ```bash
    cp .env.example .env
-   docker compose up -d --build        # 5 a 10 min no primeiro build (torch CPU)
+   docker compose up -d --build        # 2 a 4 min no primeiro build
    docker compose ps                   # postgres, api, web e coletor "running"
    ```
-   Na primeira subida, a API baixa o modelo de embeddings BGE-M3 (~2,2 GB) para o volume
+   Na primeira subida, a API baixa o modelo de embeddings BGE-M3 int8 (~560 MB) para o volume
    `hfcache`; acompanhe com `docker compose logs -f api` até `modelo de embeddings carregado`.
 3. **Carregar o corpus** (a base começa vazia):
    ```bash
@@ -70,8 +103,8 @@ geração dos embeddings em CPU (o resto é download e leitura das fontes).
   - **Assinatura do Claude Code** (padrão, `LLM_PROVIDER=agent_sdk`): o Claude Code instalado no seu
     computador, para gerar o token (passo a passo abaixo).
   - **Chave da API da Anthropic** (`LLM_PROVIDER=api`), cobrada por uso.
-- **Mais nada.** Os embeddings rodam localmente com o BGE-M3, sem chave. O modelo (~2,2 GB) é baixado
-  no 1º uso. A Voyage AI é opcional (ver [Embeddings](#embeddings)).
+- **Mais nada.** Os embeddings rodam localmente com o BGE-M3 int8 (ONNX, sem torch), sem chave. O modelo
+  (~560 MB) é baixado no 1º uso. A Voyage AI é opcional (ver [Embeddings](#embeddings)).
 
 ### Gerar o token da assinatura (`claude setup-token`)
 
@@ -173,9 +206,11 @@ Para exigir senha nesse botão, defina `ADMIN_TOKEN` no `.env`. Detalhes: [ADR
 
 ## Embeddings
 
-Padrão: **BGE-M3 local** (`EMBEDDING_PROVIDER=bge_m3`, 1024 dimensões), **sem chave** e sem enviar as
-perguntas para fora da máquina. O modelo (~2,2 GB) é baixado do Hugging Face no 1º uso e fica em cache
-(no Docker, o volume `hfcache`). Em CPU, embutir o corpus inteiro leva alguns minutos.
+Padrão: **BGE-M3 int8 local** (`EMBEDDING_PROVIDER=bge_m3_onnx`, 1024 dimensões, ONNX Runtime, sem torch),
+**sem chave** e sem enviar as perguntas para fora da máquina. O modelo (~560 MB) é baixado do Hugging
+Face no 1º uso e descarregado da memória depois de 5 minutos sem uso (`EMBEDDING_OCIOSO_S`). Mesmo
+espaço vetorial do BGE-M3 original (`EMBEDDING_PROVIDER=bge_m3`, exige `pip install ".[torch]"`), e o
+eval de recuperação ficou equivalente: [ADR 0025](docs/adr/0025-instalacao-leve-sem-docker.md).
 
 Opção: **Voyage AI via API** (`voyage-4`, também 1024 dimensões):
 

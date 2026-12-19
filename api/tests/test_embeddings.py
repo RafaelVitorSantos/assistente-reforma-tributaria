@@ -117,7 +117,7 @@ class ModeloFalso:
 def test_padrao_e_bge_m3_sem_chave_e_sem_carregar_o_modelo() -> None:
     p = criar_provider(Settings(embedding_provider="bge_m3", embedding_model=None))
     assert p.identificador == "bge_m3/BAAI/bge-m3@1024"
-    assert Settings(_env_file=None).embedding_provider == "bge_m3"  # type: ignore[call-arg]
+    assert Settings(_env_file=None).embedding_provider == "bge_m3_onnx"  # type: ignore[call-arg]
     assert p._st is None  # type: ignore[attr-defined]  # carregamento preguiçoso
 
 
@@ -160,3 +160,72 @@ def test_bge_m3_carga_concorrente_carrega_uma_vez() -> None:
     for t in threads:
         t.join()
     assert carregados == ["BAAI/bge-m3"]
+
+
+# ---- BGE-M3 ONNX int8 (provedor leve, ADR 0025) ----
+
+
+class SessaoFalsa:
+    def __init__(self) -> None:
+        self.lotes: list[list[str]] = []
+
+    def vetores(self, textos: list[str]) -> list[list[float]]:
+        self.lotes.append(list(textos))
+        return [[float(len(t))] + [0.0] * 1023 for t in textos]
+
+
+def _onnx(**kw: Any) -> tuple[Any, list[SessaoFalsa]]:
+    from pathlib import Path
+
+    from app.embeddings.bge_m3_onnx import BgeM3OnnxProvider
+
+    criadas: list[SessaoFalsa] = []
+
+    def carregar(_dir: Path, _repo: str, _threads: int) -> SessaoFalsa:
+        criadas.append(SessaoFalsa())
+        return criadas[-1]
+
+    p = BgeM3OnnxProvider(diretorio=Path("x"), carregar=carregar, ocioso_s=0, **kw)
+    return p, criadas
+
+
+def test_onnx_mesmo_identificador_do_torch_e_carga_preguicosa() -> None:
+    p = criar_provider(Settings(embedding_provider="bge_m3_onnx", embedding_model=None))
+    assert p.identificador == criar_provider(Settings(embedding_provider="bge_m3")).identificador
+    assert p._st is None  # type: ignore[attr-defined]
+
+
+def test_onnx_preserva_a_ordem_mesmo_ordenando_por_tamanho() -> None:
+    p, criadas = _onnx(lote=2)
+    textos = ["ccc", "a", "bbbbb", "dd"]
+    vetores = p.embutir_documentos(textos)
+    assert [v[0] for v in vetores] == [3.0, 1.0, 5.0, 2.0]
+    assert [t for lote in criadas[0].lotes for t in lote] == ["a", "dd", "ccc", "bbbbb"]
+
+
+def test_onnx_descarrega_o_modelo_e_recarrega_quando_preciso() -> None:
+    p, criadas = _onnx()
+    p.embutir_consulta("um")
+    assert p.carregado and len(criadas) == 1
+    p.descarregar()
+    assert not p.carregado
+    p.embutir_consulta("dois")
+    assert len(criadas) == 2
+
+
+def test_onnx_nao_descarrega_com_uso_em_andamento() -> None:
+    p, _ = _onnx()
+    p._usar()  # type: ignore[attr-defined]
+    p.descarregar()
+    assert p.carregado
+    p._soltar()  # type: ignore[attr-defined]
+
+
+def test_onnx_dimensao_errada_e_recusada() -> None:
+    import pytest
+
+    from app.embeddings import ErroEmbedding
+    from app.embeddings.bge_m3_onnx import BgeM3OnnxProvider
+
+    with pytest.raises(ErroEmbedding):
+        BgeM3OnnxProvider(dimensao=768, diretorio=__import__("pathlib").Path("x"))

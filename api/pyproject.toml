@@ -12,18 +12,24 @@ dependencies = [
     "asyncpg>=0.30",
     "alembic>=1.14",
     "pgvector>=0.3.6",
-    "voyageai>=0.3",
     "anthropic>=2.14",
     "claude-agent-sdk>=0.2",
     "jsonschema>=4.23",
     "pyyaml>=6.0",  # sinônimos da busca (app/busca/sinonimos.yaml)
     "lxml>=5.0",  # leitura segura do XML da NF-e (app/analise)
     "xmlschema>=4.0",  # validação XSD (PROMPT.md)
-    # Embeddings padrão (BGE-M3 local). No Docker/CI, o torch vem do índice CPU (sem CUDA).
-    "sentence-transformers>=3.0",
+    # Embeddings padrão (BGE-M3 int8 via ONNX Runtime, sem torch: ADR 0025).
+    "onnxruntime>=1.20",
+    "tokenizers>=0.21,<1",
+    "huggingface_hub>=0.26",
+    "numpy>=1.26",
 ]
 
 [project.optional-dependencies]
+# BGE-M3 em torch (EMBEDDING_PROVIDER=bge_m3) e reranker (BUSCA_RERANKER=bge). No Docker/CI, o torch
+# vem do índice CPU: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch = ["sentence-transformers>=3.0"]
+voyage = ["voyageai>=0.3"]  # EMBEDDING_PROVIDER=voyage
 dev = [
     "pytest>=8.3",
     "httpx2",  # cliente do starlette.testclient (httpx puro está depreciado)
@@ -71,5 +77,5 @@ files = ["app"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["voyageai.*", "sentence_transformers.*"]
+module = ["voyageai.*", "sentence_transformers.*", "onnxruntime.*", "tokenizers.*"]
 ignore_missing_imports = true
