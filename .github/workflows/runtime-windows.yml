@@ -5,6 +5,8 @@ name: Runtime Windows (PostgreSQL + pgvector)
 # Manual: Actions > "Runtime Windows" > Run workflow. Com `tag`, anexa o zip a essa release.
 
 on:
+  pull_request:
+    paths: [".github/workflows/runtime-windows.yml"]
   workflow_dispatch:
     inputs:
       tag:
