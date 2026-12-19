@@ -26,7 +26,9 @@ fiscais eletrônicos. Especificação completa: [PROMPT.md](PROMPT.md). Decisõe
 
 Pensado para notebook comum: **sem Docker**, sem administrador, e o conjunto todo fica em ~350 MB de
 RAM com o chat parado (o modelo de busca, ~1 GB, só ocupa memória enquanto alguém conversa e sai
-sozinho depois de 5 minutos). A instalação leva alguns minutos, porque o corpus já vem indexado.
+sozinho depois de 5 minutos). A instalação leva uns 10 minutos (medido: 626 s numa conexão comum), porque
+o corpus já vem indexado; a primeira pergunta após ligar demora mais (carrega o modelo), as seguintes
+respondem em poucos segundos.
 
 No PowerShell:
 
@@ -40,6 +42,18 @@ O instalador baixa (~1 GB, com conferência de SHA-256) e configura Python, Node
 pgvector, o modelo de busca e o corpus, pergunta como acessar o Claude (assinatura ou chave de API) e
 cria os atalhos **ChatRT** e **ChatRT - Parar**. Depois é só abrir o atalho. Requisitos: Windows 10 ou
 11 de 64 bits, 6 GB livres em disco, 4 GB de RAM (8 GB recomendado).
+
+Se 8000, 3001 ou 54333 já estiverem em uso (por exemplo, pelo Docker), o instalador escolhe portas
+livres sozinho. Para instalar sem perguntas (credencial já em mãos), baixe o `instalar.ps1` da
+release e rode com `-Credencial assinatura|api|depois -Segredo <token ou chave>`; `-Raiz <pasta>`
+muda o local e `-SemAtalhos` não cria atalhos. Reexecutar o instalador é seguro: ele retoma de onde parou.
+
+**Qualidade da busca.** O instalador usa o BGE-M3 quantizado (int8, via ONNX Runtime, sem PyTorch), que
+gera os mesmos vetores já gravados no corpus. Na avaliação de recuperação com 29 perguntas, ficou
+equivalente ao modelo completo (MRR 0,73 contra 0,74; acerto@5 0,90 nos dois; a diferença é de uma
+pergunta). O modelo quantizado vem do repositório de terceiros `libryo-ai/BAAI-bge-m3-int8` no Hugging
+Face; para usar outro, defina `EMBEDDING_ONNX_REPO`. Quem prefere o modelo completo instala o extra
+`torch` (`pip install -e "api[torch]"`) e define `EMBEDDING_PROVIDER=bge_m3`.
 
 | comando (`%LOCALAPPDATA%\ChatRT\app\instalador\chatrt.ps1 <comando>`) | faz |
 |---|---|
@@ -212,7 +226,7 @@ Face no 1º uso e descarregado da memória depois de 5 minutos sem uso (`EMBEDDI
 espaço vetorial do BGE-M3 original (`EMBEDDING_PROVIDER=bge_m3`, exige `pip install ".[torch]"`), e o
 eval de recuperação ficou equivalente: [ADR 0025](docs/adr/0025-instalacao-leve-sem-docker.md).
 
-Opção: **Voyage AI via API** (`voyage-4`, também 1024 dimensões):
+Opção: **Voyage AI via API** (`voyage-4`, também 1024 dimensões; exige `pip install ".[voyage]"`):
 
 ```bash
 EMBEDDING_PROVIDER=voyage
