@@ -46,8 +46,10 @@ function Get-Arquivo([string]$Nome) {
         Copy-Item $origem $dest -Force
     } else {
         if (-not (Test-Path $Baixados)) { New-Item -ItemType Directory -Force $Baixados | Out-Null }
+        $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & curl.exe -L --fail --retry 4 --retry-delay 3 -C - --progress-bar -o $dest "$BaseRelease/$Nome"
-        if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $Nome da release ($BaseRelease)." }
+        $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+        if ($rc -ne 0) { throw "Falha ao baixar $Nome da release ($BaseRelease)." }
     }
     return $dest
 }
@@ -68,8 +70,10 @@ Initialize-Caminhos $Raiz
 $Sums = Get-Sums
 
 function Get-Texto([string]$Url) {
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     $t = (& curl.exe -sSL --fail --retry 3 $Url) -join "`n"
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $Url" }
+    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+    if ($rc -ne 0) { throw "Falha ao baixar $Url" }
     return $t
 }
 

@@ -107,8 +107,11 @@ function Save-Download([string]$Url, [string]$Destino) {
     # curl.exe (vem no Windows 10+): retoma download interrompido (-C -) e mostra o progresso
     $dir = Split-Path $Destino
     if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
+    # a barra de progresso sai no stderr: com 'Stop' viraria erro; só o código de saída vale
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & curl.exe -L --fail --retry 4 --retry-delay 3 -C - --progress-bar -o $Destino $Url
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $Url (curl código $LASTEXITCODE)." }
+    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+    if ($rc -ne 0) { throw "Falha ao baixar $Url (curl código $rc)." }
 }
 
 function Test-Sha256([string]$Arquivo, [string]$Esperado) {

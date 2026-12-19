@@ -19,8 +19,10 @@ New-Item -ItemType Directory -Force $Dl | Out-Null
 function Get-Arq([string]$Nome) {
     $dest = Join-Path $Dl $Nome
     if ($Fonte) { Copy-Item (Join-Path $Fonte $Nome) $dest -Force; return $dest }
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
     & curl.exe -L --fail --retry 4 --retry-delay 3 -C - --progress-bar -o $dest "$Base/$Nome"
-    if ($LASTEXITCODE -ne 0) { throw "Falha ao baixar $Nome ($Base)." }
+    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+    if ($rc -ne 0) { throw "Falha ao baixar $Nome ($Base)." }
     return $dest
 }
 
