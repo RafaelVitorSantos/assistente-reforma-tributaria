@@ -10,8 +10,8 @@ using System.Text;
 [assembly: AssemblyCompany("Rafael Santos")]
 [assembly: AssemblyCopyright("Copyright © Rafael Santos")]
 [assembly: AssemblyDescription("Instala o ChatRT, assistente da reforma tributária, sem Docker")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.2.1.0")]
+[assembly: AssemblyFileVersion("0.2.1.0")]
 
 static class Instalador
 {
