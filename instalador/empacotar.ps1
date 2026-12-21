@@ -7,7 +7,7 @@
   chatrt-web.zip          interface web já compilada (Next standalone) — o usuário não precisa de npm
   chatrt-pgsql-win-x64.zip PostgreSQL + pgvector (gerado pelo workflow runtime-windows.yml; passe -PgZip)
   chatrt-corpus.dump      corpus indexado, SEM conversas, análises de XML, logs nem cache de embeddings
-  SHA256SUMS.txt, instalar.ps1, Instalar-ChatRT.bat
+  SHA256SUMS.txt, instalar.ps1, Instalar-ChatRT.bat, Instalar-ChatRT.exe
 
   Publicar: gh release create vX.Y --title ... dist/*   (confira o conteúdo antes: o repositório é público)
 
@@ -119,6 +119,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -Command "irm https://github.com/R
 pause
 '@
 Set-Content (Join-Path $dist 'Instalar-ChatRT.bat') $bat -Encoding ASCII
+# executável: um lançador pequeno que baixa e roda o instalar.ps1 (autor nas propriedades do arquivo)
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (Test-Path $csc) {
+    Write-Passo 'Instalar-ChatRT.exe'
+    & $csc /nologo /target:exe /optimize /codepage:65001 "/out:$(Join-Path $dist 'Instalar-ChatRT.exe')" (Join-Path $PSScriptRoot 'exe\Instalador.cs')
+    if ($LASTEXITCODE) { throw 'csc falhou' }
+} else { Write-Warning 'csc.exe não encontrado: Instalar-ChatRT.exe não foi gerado' }
 Write-Passo 'SHA256SUMS.txt'
 $linhas = Get-ChildItem $dist -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
     ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
