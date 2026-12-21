@@ -13,6 +13,7 @@
 
 .PARAMETER PgZip     chatrt-pgsql-win-x64.zip (artefato do workflow).
 .PARAMETER BancoUrl  Banco de origem do corpus. Padrão: o do .env de desenvolvimento (localhost:5433).
+.PARAMETER Versao   Texto gravado em VERSAO (padrão: git describe). Use o nome da tag, p. ex. v0.2.1.
 .PARAMETER PgBin     Pasta bin do PostgreSQL 16 que tem pg_dump (padrão: dentro do -PgZip).
 #>
 [CmdletBinding()]
@@ -21,6 +22,7 @@ param(
     [string]$Saida = 'dist',
     [string]$BancoUrl = 'postgresql://chatrt:chatrt@127.0.0.1:5433/chatrt',
     [string]$PgBin = '',
+    [string]$Versao = '',
     [switch]$SemWeb,
     [switch]$SemCorpus
 )
@@ -46,7 +48,7 @@ foreach ($a in $arquivos) {
     New-Item -ItemType Directory -Force (Split-Path $d) | Out-Null
     Copy-Item $a $d
 }
-$versao = (git describe --tags --always --dirty 2>$null)
+$versao = if ($Versao) { $Versao } else { (git describe --tags --always --dirty 2>$null) }
 Set-Content (Join-Path $stage 'VERSAO') $versao
 # Windows PowerShell 5.1 lê .ps1 sem BOM como ANSI e estraga os acentos: grava os scripts com BOM
 foreach ($ps1 in Get-ChildItem (Join-Path $stage 'instalador') -Filter *.ps1) {
