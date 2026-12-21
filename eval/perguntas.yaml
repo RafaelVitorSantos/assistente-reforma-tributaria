@@ -478,3 +478,66 @@ perguntas:
       - "LC 227/2026 estrutura"
     deve_abster: false
     validado: false
+
+  # rt-033 a rt-037: cronograma da transição até 2033. A lei não diz "cobrança plena": diz "extintos a
+  # partir de 2033" (ADCT art. 129). Perguntas com a linguagem do usuário, para medir a recuperação
+  # quando o termo da pergunta não aparece no texto da norma. rt-037 é o controle (já recuperava bem).
+  - id: rt-033
+    pergunta: "Quando o IBS e a CBS começam a ser cobrados de forma plena?"
+    data_referencia: 2026-12-01
+    resposta_esperada: >-
+      A transição termina em 2033: a partir de 2033 ficam extintos o ICMS e o ISS (ADCT art. 129,
+      incluído pela EC 132/2023) e o IBS passa a valer sem a convivência com os impostos antigos. Antes
+      disso, a CBS tem alíquota própria desde 2027 e o IBS é cobrado em alíquotas de teste (2026) e
+      reduzidas (2027 e 2028), com a substituição gradual de 2029 a 2032.
+    fontes_esperadas:
+      - "EC 132/2023 art. 2º (ADCT art. 129)"
+      - "LC 214/2025 art. 342"
+    deve_abster: false
+    validado: false
+
+  - id: rt-034
+    pergunta: "Em que ano o ICMS e o ISS deixam de existir?"
+    data_referencia: 2026-12-01
+    resposta_esperada: "A partir de 2033 (ADCT art. 129, incluído pela EC 132/2023)."
+    fontes_esperadas:
+      - "EC 132/2023 art. 2º (ADCT art. 129)"
+    deve_abster: false
+    validado: false
+
+  - id: rt-035
+    pergunta: "Em que ano termina a transição para o IBS e a CBS?"
+    data_referencia: 2026-12-01
+    resposta_esperada: >-
+      Em 2032: a partir de 2033 o ICMS e o ISS estão extintos (ADCT art. 129) e as alíquotas do IBS
+      valem plenamente. A transição do IBS vai de 2026 a 2032 (arts. 342 a 344 da LC 214/2025 e ADCT
+      arts. 128 a 130).
+    fontes_esperadas:
+      - "EC 132/2023 art. 2º (ADCT art. 129)"
+      - "LC 214/2025 art. 342"
+    deve_abster: false
+    validado: false
+
+  - id: rt-036
+    pergunta: "Como o ICMS e o ISS vão sendo reduzidos de 2029 até acabarem?"
+    data_referencia: 2026-12-01
+    resposta_esperada: >-
+      De 2029 a 2032 as alíquotas do ICMS e do ISS são fixadas em proporções decrescentes das alíquotas
+      das respectivas legislações (ADCT art. 128) e, a partir de 2033, os dois impostos ficam extintos
+      (ADCT art. 129).
+    fontes_esperadas:
+      - "EC 132/2023 art. 2º (ADCT art. 128)"
+      - "EC 132/2023 art. 2º (ADCT art. 129)"
+    deve_abster: false
+    validado: false
+
+  - id: rt-037
+    pergunta: "Qual a alíquota do IBS em 2027 e 2028?"
+    data_referencia: 2026-12-01
+    resposta_esperada: >-
+      De 1º/1/2027 a 31/12/2028 o IBS é cobrado à alíquota estadual de 0,05% e à municipal de 0,05%
+      (LC 214/2025 art. 344).
+    fontes_esperadas:
+      - "LC 214/2025 art. 344"
+    deve_abster: false
+    validado: false

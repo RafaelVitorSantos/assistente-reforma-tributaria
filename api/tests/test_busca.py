@@ -25,6 +25,23 @@ def test_expansao_por_sinonimos() -> None:
     assert "split payment" not in c.expansoes  # o termo presente não é repetido
 
 
+def test_fim_da_transicao_expande_para_o_texto_da_norma() -> None:
+    # a lei diz "extintos a partir de 2033"; o usuário diz "cobrança plena" ou "deixam de existir"
+    for pergunta in (
+        "Quando o IBS e a CBS começam a ser cobrados de forma plena?",
+        "Em que ano termina a transição para o IBS e a CBS?",
+        "Em que ano o ICMS e o ISS deixam de existir?",
+    ):
+        assert "2033" in analisar(pergunta).expansoes, pergunta
+        assert "ficam extintos a partir de 2033" in analisar(pergunta).expansoes, pergunta
+
+
+def test_2033_sozinho_nao_dispara_expansao() -> None:
+    c = analisar("Qual o percentual do IBS em 2033?")
+    assert "ficam extintos a partir de 2033" not in c.expansoes
+    assert "fim da transição" not in c.expansoes
+
+
 def test_rrf_soma_os_canais() -> None:
     fundidos = rrf({"texto": [1, 2, 3], "vetor": [3, 1], "exato": []})
     assert [i for i, _s, _c in fundidos][:2] == [1, 3]  # aparecem nos dois canais
