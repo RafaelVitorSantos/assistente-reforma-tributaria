@@ -36,7 +36,7 @@ No PowerShell:
 irm https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest/download/instalar.ps1 | iex
 ```
 
-Ou baixe e dê dois cliques em `Instalar-ChatRT.bat`, da mesma página de [releases](https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest).
+Ou baixe e dê dois cliques em `Instalar-ChatRT.exe` (ou `Instalar-ChatRT.bat`), da mesma página de [releases](https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest).
 
 O instalador baixa (~1 GB, com conferência de SHA-256) e configura Python, Node, PostgreSQL com
 pgvector, o modelo de busca e o corpus, pergunta como acessar o Claude (assinatura ou chave de API) e
@@ -68,6 +68,8 @@ Face; para usar outro, defina `EMBEDDING_ONNX_REPO`. Quem prefere o modelo compl
 Para o **menor consumo**, use `LLM_PROVIDER=api` (chave da Anthropic): o modo assinatura abre o CLI do
 Claude Code a cada pergunta (~300 MB, passageiro). Decisões e medições: [ADR 0025](docs/adr/0025-instalacao-leve-sem-docker.md).
 Quem mantém o projeto gera os arquivos da release com `instalador/empacotar.ps1`.
+O `.exe` é só um lançador pequeno (código em `instalador/exe/`) que baixa e roda o `instalar.ps1`; ele não
+vem assinado digitalmente, então o Windows pode mostrar o aviso do SmartScreen: "Mais informações" › "Executar assim mesmo".
 
 ## Primeira execução com Docker (desenvolvimento, Linux e macOS)
 
