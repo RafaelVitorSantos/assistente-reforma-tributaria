@@ -1,6 +1,6 @@
 # Eval: fontes esperadas conferidas contra a base
 
-Gerado por `python -m chatrt_ingest conferir-eval`. 32 perguntas. Uma fonte resolve quando existe trecho com a chave do dispositivo (ou filho dela) vigente na data de referência da pergunta.
+Gerado por `python -m chatrt_ingest conferir-eval`. 37 perguntas. Uma fonte resolve quando existe trecho com a chave do dispositivo (ou filho dela) vigente na data de referência da pergunta.
 
 | id | data | abster | fonte esperada | resultado |
 |---|---|---|---|---|
@@ -62,5 +62,13 @@ Gerado por `python -m chatrt_ingest conferir-eval`. 32 perguntas. Uma fonte reso
 | rt-031 | 2026-11-20 | não | Aviso Portal DF-e 3022 aviso | ok: `aviso`, 1 trecho(s), versão 2026-11-12 |
 | rt-032 | 2026-11-30 | não | LC 227/2026 ementa | ok: `ementa`, 1 trecho(s), versão planalto-2026-11-30 |
 | rt-032 | 2026-11-30 | não | LC 227/2026 estrutura | ok: `estrutura`, 1 trecho(s), versão planalto-2026-11-30 |
+| rt-033 | 2026-12-01 | não | EC 132/2023 art. 2º (ADCT art. 129) | ok: `art2.cit.art129`, 1 trecho(s), versão planalto-2026-11-30 |
+| rt-033 | 2026-12-01 | não | LC 214/2025 art. 342 | ok: `art342`, 5 trecho(s), versão planalto-2026-11-30 |
+| rt-034 | 2026-12-01 | não | EC 132/2023 art. 2º (ADCT art. 129) | ok: `art2.cit.art129`, 1 trecho(s), versão planalto-2026-11-30 |
+| rt-035 | 2026-12-01 | não | EC 132/2023 art. 2º (ADCT art. 129) | ok: `art2.cit.art129`, 1 trecho(s), versão planalto-2026-11-30 |
+| rt-035 | 2026-12-01 | não | LC 214/2025 art. 342 | ok: `art342`, 5 trecho(s), versão planalto-2026-11-30 |
+| rt-036 | 2026-12-01 | não | EC 132/2023 art. 2º (ADCT art. 128) | ok: `art2.cit.art128`, 8 trecho(s), versão planalto-2026-11-30 |
+| rt-036 | 2026-12-01 | não | EC 132/2023 art. 2º (ADCT art. 129) | ok: `art2.cit.art129`, 1 trecho(s), versão planalto-2026-11-30 |
+| rt-037 | 2026-12-01 | não | LC 214/2025 art. 344 | ok: `art344`, 6 trecho(s), versão planalto-2026-11-30 |
 
 **Fontes não resolvidas: 0.**
