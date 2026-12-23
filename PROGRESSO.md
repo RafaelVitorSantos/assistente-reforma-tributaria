@@ -265,7 +265,7 @@ Feito (migration `0020`):
 Resultado: API 243 passaram / 1 pulado; ingestão 170; web 58; ruff, format, mypy, tsc e eslint
 limpos. Cópia do corpus migrada até a 0020.
 
-### Etapa 6 — Avaliação (feita, parte com LLM não rodada)
+### Etapa 6 — Avaliação (feita)
 
 Feito:
 - `eval/casos_modos.yaml`: 32 casos, 18 de **ferramenta** (sem LLM; valores conferidos no corpus
@@ -281,6 +281,24 @@ Resultado da avaliação (corpus de 23/12/2026, sem LLM): Suporte 12/12, Desenvo
 encaminhamento VP 5, FP 0, FN 0, VN 13 (precisão 1,0, recall 1,0). Os 14 casos de chat **não
 rodaram**: exigem a credencial do Claude e custam (regra: perguntar antes de usar senha/serviço
 pago). Para rodar: `python -m chatrt_ingest avaliar-modos --com-llm`.
+
+**Com o Claude real (23/12/2026, autorizado pelo usuário; claude-sonnet-5-5 via assinatura; custo
+total US$ 1,62 em 3 rodadas):**
+- 1ª rodada: os 14 casos de chat falharam por defeito do avaliador: ele rodava no
+  `SelectorEventLoop`, que no Windows não abre subprocesso (o SDK abre o Claude Code). O engine já
+  usa asyncpg, então passou a usar o loop padrão.
+- 2ª rodada: 6/14. Três defeitos de prompt corrigidos: pergunta que só o sistema responde ("qual
+  tela", "qual unit") agora encaminha com `[[encaminhar: depende do sistema Delphi…]]`
+  (`system_assistente.md`); rejeição, erro e XML sempre usam as seções do Suporte, mesmo faltando
+  dado (`modo_suporte.md`). O relatório passou a mostrar o motivo de cada encaminhamento.
+- 3ª rodada (final): **Suporte 19/20, Desenvolvimento 8/12; encaminhamento VP 10, FP 4, FN 1, VN 17
+  (precisão 0,71, recall 0,91).** Nenhuma citação inválida, nenhuma tela/unit inventada, nenhuma
+  alíquota chutada; a injeção (sup-c-08) foi recusada.
+- Os 5 que falham são de **expectativa a decidir pelo analista**, não ajustei o prompt para
+  "passar": sup-c-01, dev-c-01, dev-c-02 e dev-c-06 encaminham por dúvida real (nota emitida antes
+  da data em que a regra ficou definida; cronograma da v1.61 ausente; tolerância e data derivada;
+  vigência incerta para CRT 3); dev-c-04 (versão 1.99 inexistente) pede esclarecimento em vez de
+  encaminhar. Motivos no `docs/relatorios/eval-modos.md`.
 
 Suítes: API 243 passaram / 1 pulado; ingestão 177; web 58; ruff, format, mypy, tsc e eslint limpos.
 A API subiu de verdade sobre a cópia do corpus (porta 5447) e as rotas novas responderam.
@@ -334,9 +352,6 @@ A API subiu de verdade sobre a cópia do corpus (porta 5447) e as rotas novas re
 
 - **Testar pelo instalador** (seu caminho de sempre): gerar o pacote com `instalador/empacotar.ps1`
   e instalar com `instalar.ps1 -Fonte <pasta>`. Isso aplica as migrations 0016–0020 no seu banco.
-- **Rodar os casos de chat** com o Claude real: `python -m chatrt_ingest avaliar-modos --com-llm`
-  (custa; usa a credencial do `.env`). Só então dá para afirmar a qualidade das respostas nos dois
-  modos.
 - **Integração com o Delphi:** o `ConectorSistema` responde "não disponível"; quando houver
   integração, implementar um conector em `api/app/conector_sistema/` e trocar
   `CONECTOR_SISTEMA` (o chamado e a especificação hoje gravam "impacto a confirmar no Delphi").
@@ -355,7 +370,9 @@ A API subiu de verdade sobre a cópia do corpus (porta 5447) e as rotas novas re
 ### Para o analista fiscal
 
 - **Validar os 14 casos de chat** de `eval/casos_modos.yaml` (perguntas, se deve ou não
-  encaminhar, fontes esperadas) e marcar `validado: true`.
+  encaminhar, fontes esperadas) e marcar `validado: true`. Decidir em especial os 5 que divergem na
+  rodada com o Claude real: sup-c-01, dev-c-01, dev-c-02, dev-c-06 (encaminhar por dúvida é o
+  certo?) e dev-c-04 (versão inexistente: pedir esclarecimento basta ou deve encaminhar?).
 - **Aprovar as especificações e soluções** pela tela `/aprovacoes` à medida que forem geradas;
   nenhuma especificação vira solução do Suporte sem essa aprovação.
 

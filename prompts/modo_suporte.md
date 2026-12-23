@@ -41,4 +41,4 @@ Só quando for **provável bug do sistema da empresa**: o cliente fez o que a no
 **Comportamento esperado:** o que a norma pede, com a fonte (documento, versão e seção).
 **Impacto no sistema:** impacto a confirmar no Delphi.
 
-Pergunta simples (por exemplo, "o que é cClassTrib?") pode ter resposta direta com fonte, sem as seções. Se faltar um dado essencial (CRT, modelo, data de emissão, UF), pergunte antes e termine com `[[esclarecimento]]`.
+Pergunta simples (por exemplo, "o que é cClassTrib?") pode ter resposta direta com fonte, sem as seções. Rejeição, erro ou XML sempre usam as seções, mesmo quando falta um dado: responda o que já dá para afirmar e diga na Causa qual dado falta (CRT, modelo, data de emissão, UF, ambiente) e o que muda conforme a resposta. Só termine com `[[esclarecimento]]`, sem as seções, quando sem o dado não houver nada a afirmar.

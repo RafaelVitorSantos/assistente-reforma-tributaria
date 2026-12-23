@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import sys
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -359,6 +358,9 @@ def relatorio(resultados: list[Resultado], com_llm: bool, total_chat: int) -> st
             res = "❌ " + "; ".join(r.falhas)[:300]
         else:
             res = "✅"
+        motivos = r.detalhe.get("motivos_encaminhamento") if r.detalhe else None
+        if motivos:
+            res += " · motivo: " + "; ".join(motivos)[:200]
         esperado = "sim" if r.deve_encaminhar else "não"
         linhas.append(f"| {r.id} | {r.modo} | {r.tipo} | {esperado} → {obtido} | {res} |")
     return "\n".join(linhas) + "\n"
@@ -411,7 +413,7 @@ def avaliar(
         finally:
             await eng.dispose()
 
-    # psycopg assíncrono não roda no loop padrão do Windows (Proactor)
-    fabrica = asyncio.SelectorEventLoop if sys.platform == "win32" else None
-    resultados = asyncio.run(tudo(), loop_factory=fabrica)
+    # Loop padrão: o engine usa asyncpg (roda no Proactor do Windows) e o LLM agent_sdk precisa
+    # abrir subprocesso, o que o SelectorEventLoop do Windows não faz.
+    resultados = asyncio.run(tudo())
     return relatorio(resultados, com_llm, total_chat), resultados

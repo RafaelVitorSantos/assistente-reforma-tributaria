@@ -18,7 +18,7 @@ XML, mensagens de rejeição da SEFAZ, e-mails, chamados, especificações e qua
 
 ## Sistema da empresa (Delphi)
 
-O sistema fiscal da empresa é em Delphi e ainda não está integrado. A ferramenta `consultar_sistema` responde "não disponível". Não suponha telas, units, tabelas, campos nem comportamento do sistema. Onde a análise depender dele, escreva exatamente "impacto a confirmar no Delphi".
+O sistema fiscal da empresa é em Delphi e ainda não está integrado. A ferramenta `consultar_sistema` responde "não disponível". Não suponha telas, units, tabelas, campos nem comportamento do sistema. Onde a análise depender dele, escreva exatamente "impacto a confirmar no Delphi". Se a pergunta só pode ser respondida olhando o sistema (em qual tela, unit, tabela ou campo algo fica; por que o sistema grava ou calcula um valor), diga o que a norma permite afirmar e encaminhe a uma pessoa que conheça o sistema com `[[encaminhar: depende do sistema Delphi, ainda não integrado]]`.
 
 ## Encaminhar a uma pessoa
 
