@@ -37,20 +37,41 @@ $Baixados = Join-Path $Raiz 'download'
 
 # ---------------------------------------------------------------- bootstrap
 # O instalador pode vir sozinho (irm | iex). Os demais scripts estão no chatrt-app.zip da release.
-function Get-Arquivo([string]$Nome) {
+function Test-Hash([string]$Arquivo, [string]$Esperado) {
+    return (Test-Path $Arquivo) -and ((Get-FileHash -LiteralPath $Arquivo -Algorithm SHA256).Hash -eq $Esperado.ToUpper())
+}
+
+function Invoke-Curl([string]$Nome, [string]$Dest, [bool]$Retomar) {
+    $a = @('-L', '--fail', '--retry', '4', '--retry-delay', '3', '--progress-bar', '-o', $Dest)
+    if ($Retomar) { $a += @('-C', '-') }
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & curl.exe @a "$BaseRelease/$Nome"
+    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+    if ($rc -ne 0) { throw "Falha ao baixar $Nome da release ($BaseRelease)." }
+}
+
+# Com o hash esperado: reaproveita o arquivo já baixado se ele confere, e retoma um download
+# interrompido (.part). Uma sobra de outra versão não confere: apaga e baixa de novo do zero.
+# Sem hash (o SHA256SUMS.txt): sempre baixa de novo.
+function Get-Arquivo([string]$Nome, [string]$Hash = '') {
     $dest = Join-Path $Baixados $Nome
+    if (-not (Test-Path $Baixados)) { New-Item -ItemType Directory -Force $Baixados | Out-Null }
     if ($Fonte) {
         $origem = Join-Path $Fonte $Nome
         if (-not (Test-Path $origem)) { throw "Não achei $Nome em $Fonte." }
-        if (-not (Test-Path $Baixados)) { New-Item -ItemType Directory -Force $Baixados | Out-Null }
         Copy-Item $origem $dest -Force
-    } else {
-        if (-not (Test-Path $Baixados)) { New-Item -ItemType Directory -Force $Baixados | Out-Null }
-        $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-        & curl.exe -L --fail --retry 4 --retry-delay 3 -C - --progress-bar -o $dest "$BaseRelease/$Nome"
-        $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
-        if ($rc -ne 0) { throw "Falha ao baixar $Nome da release ($BaseRelease)." }
+        return $dest
     }
+    if ($Hash -and (Test-Hash $dest $Hash)) { return $dest }
+    Remove-Item $dest -Force -ErrorAction SilentlyContinue
+    if (-not $Hash) { Invoke-Curl $Nome $dest $false; return $dest }
+    $parte = "$dest.part"
+    Invoke-Curl $Nome $parte $true
+    if (-not (Test-Hash $parte $Hash)) {
+        Remove-Item $parte -Force
+        Invoke-Curl $Nome $parte $false
+    }
+    Move-Item $parte $dest -Force
     return $dest
 }
 
@@ -78,8 +99,8 @@ function Get-Texto([string]$Url) {
 }
 
 function Get-ArquivoVerificado([string]$Nome) {
-    $f = Get-Arquivo $Nome
     if (-not $Sums.ContainsKey($Nome)) { throw "SHA256SUMS.txt não lista $Nome." }
+    $f = Get-Arquivo $Nome $Sums[$Nome]
     Write-Host "    verificando $Nome ..."
     Test-Sha256 $f $Sums[$Nome]
     return $f

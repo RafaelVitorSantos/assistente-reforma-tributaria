@@ -16,13 +16,19 @@ $Base = 'https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/rele
 $Dl = Join-Path $Raiz 'download'
 New-Item -ItemType Directory -Force $Dl | Out-Null
 
+function Invoke-Curl([string]$Nome, [string]$Dest) {
+    # sem retomar (-C -): uma sobra de outra versao na pasta download estragaria o arquivo
+    Remove-Item $Dest -Force -ErrorAction SilentlyContinue
+    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+    & curl.exe -L --fail --retry 4 --retry-delay 3 --progress-bar -o $Dest "$Base/$Nome"
+    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
+    if ($rc -ne 0) { throw "Falha ao baixar $Nome ($Base)." }
+}
+
 function Get-Arq([string]$Nome) {
     $dest = Join-Path $Dl $Nome
     if ($Fonte) { Copy-Item (Join-Path $Fonte $Nome) $dest -Force; return $dest }
-    $ea = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-    & curl.exe -L --fail --retry 4 --retry-delay 3 -C - --progress-bar -o $dest "$Base/$Nome"
-    $rc = $LASTEXITCODE; $ErrorActionPreference = $ea
-    if ($rc -ne 0) { throw "Falha ao baixar $Nome ($Base)." }
+    Invoke-Curl $Nome $dest
     return $dest
 }
 
