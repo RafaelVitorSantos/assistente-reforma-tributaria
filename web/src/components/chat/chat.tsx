@@ -10,7 +10,15 @@ import { ListaMensagens } from "@/components/chat/lista-mensagens";
 import { PainelDocumento } from "@/components/chat/painel-documento";
 import { PainelFonte } from "@/components/chat/painel-fonte";
 import { avisarConversasAtualizadas, EVENTO_CONVERSA_RENOMEADA } from "@/components/chat/sidebar";
-import { chaveDaMeta, enviarPergunta, type EventoChat, type MetaCitacao } from "@/lib/chat";
+import {
+  chaveDaMeta,
+  enviarPergunta,
+  type Encaminhamento,
+  type EventoChat,
+  type FonteResposta,
+  type MetaCitacao,
+  type Modo,
+} from "@/lib/chat";
 import type { RefCitacao } from "@/lib/citacoes";
 import { hojeBrasilia } from "@/lib/formatos";
 import { MAX_BYTES_XML, perguntaDaAnalise } from "@/lib/xml-no-chat";
@@ -27,14 +35,43 @@ export type MensagemUI = {
   removidas: number;
   estado: "gerando" | "pronta" | "erro" | "interrompida" | "recusada";
   erro?: string;
+  /** id da mensagem gravada (chega no evento "fim" ou ao abrir a conversa) */
+  mensagemId?: number;
+  encaminhamento?: Encaminhamento;
+  fontes?: FonteResposta[];
 };
 
-const EXEMPLOS = [
-  { rotulo: "Alíquota de teste da CBS em 2026", pergunta: "Qual a alíquota de teste da CBS em 2026 e onde está prevista?" },
-  { rotulo: "NFC-e com IBS/CBS no Simples", pergunta: "Desde quando a NFC-e com IBS/CBS é obrigatória para o Simples Nacional?" },
-  { rotulo: "Regra UB12-10 da NT 2025.002", pergunta: "O que a regra UB12-10 da NT 2025.002 exige e qual a situação dela?" },
-  { rotulo: "Prazos das NTs de 2026", pergunta: "Quais NTs de 2026 mudaram prazos de implantação do IBS/CBS e para quando?" },
-];
+const EXEMPLOS: Record<Modo, { rotulo: string; pergunta: string }[]> = {
+  suporte: [
+    { rotulo: "Rejeição 1026", pergunta: "O cliente recebeu a Rejeição 1026: Alíquota do IBS da UF inválida. O que fazer?" },
+    { rotulo: "Alíquota de teste da CBS em 2026", pergunta: "Qual a alíquota de teste da CBS em 2026 e onde está prevista?" },
+    { rotulo: "NFC-e com IBS/CBS no Simples", pergunta: "Desde quando a NFC-e com IBS/CBS é obrigatória para o Simples Nacional?" },
+    { rotulo: "Calcular IBS e CBS", pergunta: "Quanto dá o IBS e a CBS de um item de R$ 1.000,00 emitido em 20/11/2026?" },
+  ],
+  desenvolvimento: [
+    { rotulo: "O que mudou na NT 2025.002 v1.61", pergunta: "O que mudou da versão 1.60 para a 1.61 da NT 2025.002 e qual o impacto?" },
+    { rotulo: "Campo pIBSUF no leiaute", pergunta: "Como é o campo pIBSUF no leiaute da NT 2025.002 e quais regras o validam?" },
+    { rotulo: "Especificar a regra UB18-10", pergunta: "Escreva a especificação para implementar a regra UB18-10 da NT 2025.002." },
+    { rotulo: "NT 2026.002 em produção?", pergunta: "Quais alterações da NT 2026.002 já estão em produção e quais estão só em homologação?" },
+  ],
+};
+
+export const ROTULO_MODO: Record<Modo, string> = { suporte: "Suporte", desenvolvimento: "Desenvolvimento" };
+
+type CitacaoApi = MetaCitacao & { tipo_citacao?: "trecho" | "documento" };
+
+/** Fontes de uma mensagem salva, a partir das citações válidas (mesma forma do evento "fim"). */
+export function fontesDasCitacoes(citacoes: CitacaoApi[]): FonteResposta[] {
+  return citacoes.map((c) => ({
+    tipo: c.tipo_citacao === "documento" ? "documento" : "trecho",
+    id: c.id,
+    norma: c.norma,
+    tipo_documento: c.tipo_documento ?? null,
+    versao: c.versao,
+    secao: c.caminho,
+    url_oficial: c.url_oficial,
+  }));
+}
 
 /** Mesma regra do servidor: espaços normalizados, até 80 caracteres. */
 function tituloDe(pergunta: string): string {
@@ -47,7 +84,8 @@ type MensagemApi = {
   papel: "user" | "assistant";
   conteudo: string;
   data_referencia: string;
-  citacoes: MetaCitacao[];
+  citacoes: CitacaoApi[];
+  encaminhamento?: Encaminhamento;
 };
 
 /** Aplica um evento do stream à mensagem do assistente em geração. */
@@ -72,8 +110,15 @@ export function aplicarEvento(m: MensagemUI, e: EventoChat): MensagemUI {
       return { ...m, estado: "recusada", erro: "O modelo não respondeu a esta pergunta." };
     case "erro":
       return { ...m, estado: "erro", erro: e.mensagem };
-    case "fim":
-      return m.estado === "gerando" ? { ...m, estado: "pronta" } : m;
+    case "fim": {
+      const comFim = {
+        ...m,
+        mensagemId: e.mensagem_id ?? m.mensagemId,
+        encaminhamento: e.encaminhamento ?? m.encaminhamento,
+        fontes: e.fontes ?? m.fontes,
+      };
+      return m.estado === "gerando" ? { ...comFim, estado: "pronta" } : comFim;
+    }
     default:
       return m;
   }
@@ -86,11 +131,13 @@ export function Chat() {
   const conversaDaUrl = params.get("c");
   const perguntaDaUrl = params.get("pergunta");
   const dataDaUrl = params.get("data");
+  const modoDaUrl: Modo = params.get("modo") === "desenvolvimento" ? "desenvolvimento" : "suporte";
   const enviouDaUrl = useRef(false);
 
   const [dataReferencia, setDataReferencia] = useState(() => hojeBrasilia());
   const [mensagens, setMensagens] = useState<MensagemUI[]>([]);
   const [conversaId, setConversaId] = useState<string | null>(null);
+  const [modo, setModo] = useState<Modo>(modoDaUrl);
   const [titulo, setTitulo] = useState<string | null>(null);
   const { menuVisivel, abrirMenu } = useMenu();
   const [pergunta, setPergunta] = useState("");
@@ -125,8 +172,9 @@ export function Chat() {
     fetch(`/api/conversas/${conversaDaUrl}`, { signal: ctrl.signal })
       .then(async (r) => {
         if (!r.ok) throw new Error(r.status === 404 ? "conversa não encontrada" : `HTTP ${r.status}`);
-        const c = (await r.json()) as { titulo?: string | null; mensagens: MensagemApi[] };
+        const c = (await r.json()) as { titulo?: string | null; modo?: Modo; mensagens: MensagemApi[] };
         setTitulo(c.titulo ?? null);
+        setModo(c.modo ?? "suporte");
         setConversaId(conversaDaUrl);
         setMensagens(
           c.mensagens.map((m) => ({
@@ -138,6 +186,9 @@ export function Chat() {
             ferramentas: [],
             removidas: 0,
             estado: "pronta",
+            mensagemId: m.id,
+            encaminhamento: m.encaminhamento,
+            fontes: m.papel === "assistant" ? fontesDasCitacoes(m.citacoes) : undefined,
           })),
         );
         const ultima = c.mensagens.at(-1);
@@ -172,8 +223,9 @@ export function Chat() {
       controle.current = ctrl;
       try {
         await enviarPergunta(
-          { mensagem, data_referencia: dataReferencia, conversa_id: conversaId, regenerar: substitui },
+          { mensagem, data_referencia: dataReferencia, conversa_id: conversaId, regenerar: substitui, modo },
           (e) => {
+            if (e.tipo === "inicio" && e.modo) setModo(e.modo);
             if (e.tipo === "inicio" && e.conversa_id !== conversaId) {
               setConversaId(e.conversa_id);
               router.replace(`${pathname}?c=${e.conversa_id}`, { scroll: false });
@@ -195,7 +247,7 @@ export function Chat() {
         controle.current = null;
       }
     },
-    [atualizarUltima, conversaId, dataReferencia, gerando, pathname, router],
+    [atualizarUltima, conversaId, dataReferencia, gerando, modo, pathname, router],
   );
 
   /** XML colado ou anexado: o validador analisa (sem LLM) e o chat explica pelo id da análise. */
@@ -301,8 +353,17 @@ export function Chat() {
             <PanelLeft className="size-5" aria-hidden />
           </button>
           <h1 className="min-w-0 flex-1 truncate text-sm font-medium" title={titulo ?? undefined}>
-            {vazio ? "Assistente Fiscal & Reforma Tributária" : (titulo ?? "Conversa")}
+            {vazio ? "ChatRT — Assistente Fiscal & Reforma Tributária" : (titulo ?? "Conversa")}
           </h1>
+          {!vazio && (
+            <span
+              className="rounded-full border px-2.5 py-0.5 text-xs text-muted-foreground"
+              title="Modo desta conversa"
+              data-testid="modo-da-conversa"
+            >
+              Modo {ROTULO_MODO[modo]}
+            </span>
+          )}
           {!vazio && (
             <button type="button" onClick={novaConversa} aria-label="Nova conversa" className={botaoMenu}>
               <SquarePen className="size-5" aria-hidden />
@@ -318,10 +379,33 @@ export function Chat() {
 
         {vazio ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-6 overflow-y-auto px-4 py-8">
-            <h2 className="text-center text-3xl font-semibold tracking-tight">Qual sua dúvida fiscal hoje?</h2>
+            <h2 className="text-center text-3xl font-semibold tracking-tight">
+              {modo === "suporte" ? "Qual o atendimento de hoje?" : "O que vamos especificar hoje?"}
+            </h2>
+            <div role="radiogroup" aria-label="Modo" className="inline-flex rounded-full border p-1 text-sm">
+              {(["suporte", "desenvolvimento"] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  role="radio"
+                  aria-checked={modo === m}
+                  onClick={() => setModo(m)}
+                  className={`rounded-full px-4 py-1.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-marca ${
+                    modo === m ? "bg-foreground text-background" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {ROTULO_MODO[m]}
+                </button>
+              ))}
+            </div>
+            <p className="max-w-xl text-center text-sm text-muted-foreground">
+              {modo === "suporte"
+                ? "Cole a dúvida, a rejeição da SEFAZ ou o XML. O ChatRT devolve causa, evidência, correção e fonte, a mensagem para o cliente e, se for provável bug, o rascunho do chamado."
+                : "Compare versões de NT, veja o impacto e gere a especificação com campos, regras, cálculos, exceções, critérios de aceite e casos de teste."}
+            </p>
             <div className="w-full max-w-3xl">{composer}</div>
             <ul className="flex max-w-3xl flex-wrap justify-center gap-2" aria-label="Sugestões">
-              {EXEMPLOS.map((ex) => (
+              {EXEMPLOS[modo].map((ex) => (
                 <li key={ex.rotulo}>
                   <button
                     type="button"
@@ -344,6 +428,7 @@ export function Chat() {
           <>
             <ListaMensagens
               mensagens={mensagens}
+              modo={modo}
               gerando={gerando}
               aoAbrirFonte={setFonteAberta}
               aoRegenerar={regenerar}

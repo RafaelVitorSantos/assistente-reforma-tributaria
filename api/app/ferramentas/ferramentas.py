@@ -800,6 +800,17 @@ async def _explicar_rejeicao(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
 
 
 # ---------------------------------------------------------------------------------------------
+# consultar_sistema (ConectorSistema; hoje sempre "não disponível")
+
+
+async def _consultar_sistema(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.conector_sistema import obter_conector
+
+    r = await obter_conector(ctx.settings.conector_sistema).consultar(entrada["pergunta"])
+    return _json({"sistema": "sistema fiscal da empresa (Delphi)", **r.como_dict()})
+
+
+# ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "buscar_legislacao": {
@@ -882,6 +893,12 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["codigo"],
         "additionalProperties": False,
     },
+    "consultar_sistema": {
+        "type": "object",
+        "properties": {"pergunta": {"type": "string", "minLength": 3, "maxLength": 500}},
+        "required": ["pergunta"],
+        "additionalProperties": False,
+    },
     "consultar_nt": {
         "type": "object",
         "properties": {
@@ -942,6 +959,11 @@ DESCRICOES = {
         "com o texto, o campo do leiaute (XPath, tipo, tamanho), a NT e versão e a situação por "
         "CRT e modelo. Use no começo de todo atendimento de rejeição."
     ),
+    "consultar_sistema": (
+        "Consulta o sistema fiscal da empresa (em Delphi): configuração do cliente, como o sistema "
+        "monta o XML ou calcula. Use quando a causa ou o impacto puder estar no sistema. Ainda não "
+        "integrado: responde 'não disponível'; então escreva 'impacto a confirmar no Delphi'."
+    ),
     "consultar_nt": (
         "Situação de uma NT ('NT 2025.002') na data: todas as versões (publicação, status, link "
         "oficial), a versão que vale na data (ou a pedida em `versao`) e o cronograma dela por "
@@ -961,6 +983,7 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "consultar_nt": _consultar_nt,
     "calcular_tributos": _calcular_tributos,
     "explicar_rejeicao": _explicar_rejeicao,
+    "consultar_sistema": _consultar_sistema,
 }
 
 

@@ -206,3 +206,89 @@ describe("Resposta", () => {
     expect(document.querySelector("img")).toBeNull();
   });
 });
+
+describe("Chat nos modos", () => {
+  const RESPOSTA_SUPORTE = [
+    "## Causa",
+    "Teste.",
+    "## Mensagem para o cliente",
+    "Prezado cliente, corrija o campo [[fonte:73921]].",
+  ].join("\n");
+
+  it("manda o modo escolhido, avisa encaminhamento e cria o rascunho de chamado", async () => {
+    const pedidos: { url: string; corpo: unknown }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        pedidos.push({ url, corpo: init?.body ? JSON.parse(init.body as string) : null });
+        if (url === "/api/chat") {
+          return new Response(
+            sse(
+              ["inicio", { conversa_id: "33333333-3333-3333-3333-333333333333", mensagem_usuario_id: 1, data_referencia: "2026-12-23", modo: "suporte" }],
+              ["texto", { texto: RESPOSTA_SUPORTE }],
+              [
+                "fim",
+                {
+                  mensagem_id: 7,
+                  citacoes_validas: 0,
+                  citacoes_invalidas: 0,
+                  uso: {},
+                  encaminhamento: { encaminhar: true, motivos: ["resposta sem fonte citada"] },
+                  fontes: [],
+                },
+              ],
+            ),
+          );
+        }
+        if (url === "/api/chamados") return Response.json({ id: "44444444-4444-4444-4444-444444444444", numero: 12 }, { status: 201 });
+        throw new Error(`url inesperada ${url}`);
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Chat />);
+
+    const suporte = screen.getByRole("radio", { name: "Suporte" });
+    expect(suporte).toHaveAttribute("aria-checked", "true");
+    await user.click(screen.getByRole("radio", { name: "Desenvolvimento" }));
+    expect(screen.getByRole("radio", { name: "Desenvolvimento" })).toHaveAttribute("aria-checked", "true");
+    await user.click(suporte);
+
+    await user.type(screen.getByLabelText("Sua pergunta"), "Rejeição 225{Enter}");
+    expect(await screen.findByRole("note")).toHaveTextContent("Encaminhar a um analista fiscal. resposta sem fonte citada");
+    expect(pedidos[0].corpo).toMatchObject({ modo: "suporte" });
+    expect(screen.getByTestId("modo-da-conversa")).toHaveTextContent("Suporte");
+    expect(screen.getByRole("button", { name: "Copiar mensagem para o cliente" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Criar rascunho de chamado" }));
+    expect(await screen.findByRole("link", { name: /Chamado #12/ })).toHaveAttribute(
+      "href",
+      "/chamados?id=44444444-4444-4444-4444-444444444444",
+    );
+    expect(pedidos.at(-1)).toEqual({ url: "/api/chamados", corpo: { mensagem_id: 7 } });
+  });
+
+  it("no modo Desenvolvimento não oferece ações de suporte", async () => {
+    busca = new URLSearchParams("modo=desenvolvimento");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        expect(JSON.parse(init?.body as string)).toMatchObject({ modo: "desenvolvimento" });
+        return new Response(
+          sse(
+            ["inicio", { conversa_id: "55555555-5555-5555-5555-555555555555", mensagem_usuario_id: 1, data_referencia: "2026-12-23", modo: "desenvolvimento" }],
+            ["texto", { texto: RESPOSTA_SUPORTE }],
+            ["fim", { mensagem_id: 9, citacoes_validas: 0, citacoes_invalidas: 0, uso: {}, encaminhamento: { encaminhar: false, motivos: [] }, fontes: [] }],
+          ),
+        );
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Chat />);
+    expect(screen.getByRole("radio", { name: "Desenvolvimento" })).toHaveAttribute("aria-checked", "true");
+    await user.type(screen.getByLabelText("Sua pergunta"), "Compare as versões{Enter}");
+    expect(await screen.findByText("Teste.")).toBeInTheDocument();
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Criar rascunho de chamado" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copiar mensagem para o cliente" })).not.toBeInTheDocument();
+  });
+});

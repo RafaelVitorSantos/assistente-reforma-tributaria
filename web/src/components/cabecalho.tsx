@@ -20,6 +20,9 @@ export function Cabecalho() {
         <Link href="/xml" className="text-muted-foreground hover:text-foreground">
           Análise de XML
         </Link>
+        <Link href="/chamados" className="text-muted-foreground hover:text-foreground">
+          Chamados
+        </Link>
         <Link href="/fontes" className="text-muted-foreground hover:text-foreground">
           Fontes
         </Link>

@@ -3,18 +3,20 @@
 import { useEffect, useRef } from "react";
 
 import type { MensagemUI } from "@/components/chat/chat";
+import type { Modo } from "@/lib/chat";
 import { Mensagem } from "@/components/chat/mensagem";
 import type { RefCitacao } from "@/lib/citacoes";
 
 type Props = {
   mensagens: MensagemUI[];
+  modo: Modo;
   gerando: boolean;
   aoAbrirFonte: (ref: RefCitacao & { data: string }) => void;
   aoRegenerar: () => void;
 };
 
 /** Coluna central (máx. ~768px) que rola sozinha; o campo de mensagem fica fora dela, no rodapé. */
-export function ListaMensagens({ mensagens, gerando, aoAbrirFonte, aoRegenerar }: Props) {
+export function ListaMensagens({ mensagens, modo, gerando, aoAbrirFonte, aoRegenerar }: Props) {
   const fim = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     fim.current?.scrollIntoView?.({ block: "end" });
@@ -27,6 +29,7 @@ export function ListaMensagens({ mensagens, gerando, aoAbrirFonte, aoRegenerar }
           <Mensagem
             key={m.chave}
             mensagem={m}
+            modo={modo}
             ultimaResposta={i === ultima}
             podeRegenerar={!gerando && i > 0}
             aoAbrirFonte={aoAbrirFonte}

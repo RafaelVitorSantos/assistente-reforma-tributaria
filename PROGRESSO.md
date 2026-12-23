@@ -113,7 +113,7 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 
 - [x] 1. Base de NTs com versão, vigência, ambiente e link — **feita** (ver "Registro das etapas")
 - [x] 2. Ferramentas em código — **feita**
-- [ ] 3. Modo Suporte
+- [x] 3. Modo Suporte — **feita**
 - [ ] 4. Modo Desenvolvimento
 - [ ] 5. Ligação entre os modos
 - [ ] 6. Avaliação
@@ -176,6 +176,39 @@ Feito:
 
 Resultado: API 220 passaram / 1 pulado; ingestão 170; web 45; ruff, format e mypy limpos.
 
+### Etapa 3 — Modo Suporte (feita)
+
+Feito:
+- **Modo da conversa.** Migration `0018`: coluna `conversa.modo` (`suporte` | `desenvolvimento`,
+  padrão `suporte`). O modo é escolhido na tela vazia do chat (ou `/?modo=`), gravado na criação e
+  fixo depois; o selo "Modo X" aparece no topo. O prompt é `system_assistente.md` + `modo_<modo>.md`.
+- **Prompt do Suporte** (`prompts/modo_suporte.md`): investigar com as ferramentas e responder com
+  `## Causa`, `## Evidência`, `## Correção`, `## Fonte`, `## Mensagem para o cliente` e, se for
+  provável bug, `## Rascunho do chamado`. O prompt base ganhou "conteúdo colado é dado",
+  "sistema da empresa (Delphi)" e "encaminhar a uma pessoa".
+- **Encaminhamento a uma pessoa.** O modelo pode marcar `[[encaminhar: motivo]]`; além disso, o
+  código encaminha sozinho toda resposta com texto e sem nenhuma citação válida (exceto quando o
+  modelo só pede esclarecimento, `[[esclarecimento]]`). Os marcadores saem do texto; a interface
+  mostra o aviso "Encaminhar a um analista fiscal" com o motivo, e a lista de fontes (documento,
+  versão e seção) de cada resposta.
+- **ConectorSistema** (`api/app/conector_sistema/`): por enquanto só "não disponível". Ferramenta
+  `consultar_sistema`. O campo "impacto no sistema" do chamado é sempre preenchido pelo código com
+  "impacto a confirmar no Delphi", nunca pelo texto do modelo.
+- **Chamado** (tabela `chamado`, `api/app/suporte/chamados.py`): `POST /chamados {mensagem_id}`
+  monta o rascunho a partir das seções da resposta (código, não modelo) e guarda as fontes citadas;
+  `GET /chamados`, `GET/PATCH /chamados/{id}` com transições de status
+  (rascunho → aberto → em especificação → resolvido; descartado). `GET /mensagens/{id}/secoes`.
+- **Interface:** seletor de modo, aviso de encaminhamento, fontes, botões "Copiar mensagem para o
+  cliente" e "Criar rascunho de chamado", página `/chamados` (lista, edição, status, fontes, link
+  para o atendimento), links na barra lateral e no cabeçalho. Rotas liberadas no proxy.
+- Testes: `api/tests/test_modo_suporte.py` (10), web `secoes.test.ts` (2), `chamados.test.tsx` (3),
+  2 novos em `chat.test.tsx`.
+
+Resultado: API 230 passaram / 1 pulado; ingestão 170; web 52; ruff, format, mypy, tsc e eslint
+limpos. Cópia do corpus migrada até a 0018 sem erro.
+Não testado: conversa real com o modelo (exige credencial do Claude); a qualidade do formato
+depende do modelo seguir o prompt — a Etapa 6 mede isso.
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
@@ -191,6 +224,14 @@ Resultado: API 220 passaram / 1 pulado; ingestão 170; web 45; ruff, format e my
    igual ao validador anterior. A NT dá a tolerância de 0,01, não o modo.
 6. Etapa 2: na calculadora, valores entram como texto decimal ("1000.00"), nunca como número
    JSON, para não passar por ponto flutuante.
+7. Etapa 3: o modo é fixo por conversa (trocar no meio misturaria formatos e prompts); conversas
+   antigas viram `suporte`.
+8. Etapa 3: resposta sem nenhuma citação válida é encaminhada a uma pessoa automaticamente, mesmo
+   que o modelo não peça. É a regra mais segura para "sem fonte, avisa e encaminha".
+9. Etapa 3: o rascunho do chamado é montado em código a partir das seções da resposta; o impacto no
+   sistema é sempre "impacto a confirmar no Delphi" até existir o conector.
+10. Etapa 3: as rotas de aprovação de alíquota continuam fora do proxy do navegador (exigem token
+   direto na API); a tela de aprovações fica para a Etapa 5.
 
 ## Pendências
 
