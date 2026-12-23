@@ -107,8 +107,13 @@ function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="text-lg font-semibold">Especificação #{e.numero}</h2>
         <Badge variant="outline">{ROTULO_STATUS[e.status]}</Badge>
+        {e.chamado_id && (
+          <Link href={`/chamados?id=${e.chamado_id}`} className="ml-auto text-sm text-muted-foreground hover:underline">
+            Ver o chamado de origem
+          </Link>
+        )}
         {e.conversa_id && (
-          <Link href={`/?c=${e.conversa_id}`} className="ml-auto text-sm text-muted-foreground hover:underline">
+          <Link href={`/?c=${e.conversa_id}`} className={`${e.chamado_id ? "" : "ml-auto "}text-sm text-muted-foreground hover:underline`}>
             Abrir a conversa
           </Link>
         )}

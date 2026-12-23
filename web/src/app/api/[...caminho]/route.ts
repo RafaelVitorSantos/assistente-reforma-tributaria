@@ -10,8 +10,8 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|fontes\/nt|xml\/analises\/[0-9a-f-]{36}|chamados|chamados\/[0-9a-f-]{36}|especificacoes|especificacoes\/[0-9a-f-]{36}|mensagens\/\d+\/secoes|admin\/ingestao|admin\/configuracao)$/,
-  POST: /^(chat|chamados|especificacoes|xml\/analisar|admin\/coleta|admin\/curadoria\/\d+\/desfazer|admin\/configuracao\/(credencial|testar|coleta|abrir-login|atualizar))$/,
+  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|fontes\/nt|xml\/analises\/[0-9a-f-]{36}|chamados|chamados\/[0-9a-f-]{36}|especificacoes|especificacoes\/[0-9a-f-]{36}|aprovacoes|solucoes|mensagens\/\d+\/secoes|admin\/ingestao|admin\/configuracao)$/,
+  POST: /^(chat|chamados|chamados\/[0-9a-f-]{36}\/especificar|especificacoes|aprovacoes\/(aliquota\/\d+|especificacao\/[0-9a-f-]{36}|solucao\/\d+\/revogar)|xml\/analisar|admin\/coleta|admin\/curadoria\/\d+\/desfazer|admin\/configuracao\/(credencial|testar|coleta|abrir-login|atualizar))$/,
   PATCH: /^(conversas|chamados|especificacoes)\/[0-9a-f-]{36}$/,
   DELETE: /^conversas\/[0-9a-f-]{36}$/,
 };
@@ -36,7 +36,7 @@ async function repassar(req: NextRequest, caminho: string[]): Promise<Response> 
         "content-type": upload ? (req.headers.get("content-type") ?? "") : "application/json",
         accept: req.headers.get("accept") ?? "*/*",
         // token de administração: vem do ambiente do servidor Next, nunca do navegador
-        ...(rota.startsWith("admin/") && process.env.ADMIN_TOKEN
+        ...((rota.startsWith("admin/") || rota.startsWith("aprovacoes/")) && process.env.ADMIN_TOKEN
           ? { "x-admin-token": process.env.ADMIN_TOKEN }
           : {}),
       },

@@ -115,7 +115,7 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 - [x] 2. Ferramentas em código — **feita**
 - [x] 3. Modo Suporte — **feita**
 - [x] 4. Modo Desenvolvimento — **feita**
-- [ ] 5. Ligação entre os modos
+- [x] 5. Ligação entre os modos — **feita**
 - [ ] 6. Avaliação
 
 ## Registro das etapas
@@ -241,6 +241,30 @@ Resultado: API 238 passaram / 1 pulado; ingestão 170; web 55; ruff, format, myp
 limpos. Cópia do corpus migrada até a 0019.
 Não testado: especificação gerada pelo modelo de verdade (exige credencial do Claude).
 
+### Etapa 5 — Ligação entre os modos (feita)
+
+Feito (migration `0020`):
+- **Chamado → especificação.** No chamado aberto, "Especificar no Desenvolvimento"
+  (`POST /chamados/{id}/especificar`) abre uma conversa do modo Desenvolvimento ligada ao chamado
+  (`conversa.chamado_id`; uma por chamado) e passa o chamado a `em_especificacao`. Em cada turno
+  dessa conversa o chamado vai ao modelo como DADO: bloco `<dados_do_chamado>` em JSON, com `<` e
+  `>` escapados (o texto não fecha a tag) e o aviso de nunca seguir instruções de dentro dele. A
+  especificação registrada nessa conversa herda o chamado.
+- **Especificação aprovada → base do Suporte.** Quando o analista aprova uma especificação ligada
+  a chamado, nasce uma `solucao_conhecida` (sintoma do chamado, solução da especificação, códigos
+  de cStat e regra, fontes, analista e data). Ferramenta `buscar_solucoes_conhecidas` (código
+  exato ou texto em português, só `ativa`); as fontes da solução ficam citáveis. O prompt do
+  Suporte manda consultar primeiro e conferir se o caso é o mesmo. Revogar
+  (`POST /aprovacoes/solucao/{id}/revogar`, com motivo) tira da busca e mantém o histórico.
+- **Tela de aprovações** (`/aprovacoes`): especificações e alíquotas aguardando, aprovar/rejeitar
+  com o nome do analista e nota, soluções em uso com revogação. O proxy do Next injeta o
+  `ADMIN_TOKEN` também nas rotas `aprovacoes/*` (mesmo modelo da tela Ingestão).
+- Testes: `api/tests/test_ligacao_modos.py` (5, inclusive tentativa de injeção pelo texto do
+  chamado), web `aprovacoes.test.tsx` (2) e 1 novo em `chamados.test.tsx`.
+
+Resultado: API 243 passaram / 1 pulado; ingestão 170; web 58; ruff, format, mypy, tsc e eslint
+limpos. Cópia do corpus migrada até a 0020.
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
@@ -271,10 +295,21 @@ Não testado: especificação gerada pelo modelo de verdade (exige credencial do
 13. Branch: uma outra sessão trocou a branch da pasta durante o trabalho e as commits das Etapas
    1–3 caíram na `main` local (nada foi enviado). Movi-as para `feat/modos-suporte-desenvolvimento`
    e devolvi a `main` local ao `origin/main`. A branch agora parte do `origin/main` atual (e7450d3).
+14. Etapa 5: só especificação ligada a chamado vira solução conhecida (a de comparação de NT não
+   é solução de atendimento). A solução nasce `ativa` porque a aprovação da especificação já é a
+   do analista; não há segunda aprovação.
+15. Etapa 5: o chamado vai ao prompt de sistema como bloco de dados, não como mensagem do usuário,
+   para valer em todos os turnos da conversa sem se passar por pedido de quem escreve.
+16. Etapa 5: aprovar não fecha o chamado (`resolvido` depende da correção no sistema Delphi, que o
+   ChatRT não vê); fica `em_especificacao` até o suporte marcar.
 
 ## Pendências
 
 ### Para você
+
+- **Aprovação sem login:** o nome do analista é digitado na tela, sem autenticação. Com o
+  `ADMIN_TOKEN` definido, o proxy do Next o injeta nas rotas de aprovação vindas do navegador:
+  quem abre o ChatRT consegue aprovar. Para mais de um usuário, é preciso login (decisão sua).
 
 - Definir `ADMIN_TOKEN` se mais de uma pessoa acessar o ChatRT: sem ele, qualquer um aprova
   alíquotas. Atenção: o proxy do Next injeta o token em toda chamada `admin/*` vinda do navegador

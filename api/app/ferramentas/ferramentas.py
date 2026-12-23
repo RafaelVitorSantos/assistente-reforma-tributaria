@@ -869,6 +869,27 @@ async def _comparar_versoes_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]
     )
 
 
+async def _buscar_solucoes_conhecidas(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.suporte.solucoes import buscar
+
+    async with ctx.sessionmaker() as s:
+        solucoes = await buscar(s, entrada["consulta"])
+    for sol in solucoes:
+        for f in sol["fontes"]:
+            (ctx.recuperados if f.get("tipo") == "trecho" else ctx.documentos).add(int(f["id"]))
+    if not solucoes:
+        return _json({"solucoes": [], "aviso": "nenhuma solução conhecida aprovada para isso"})
+    return _json(
+        {
+            "solucoes": solucoes,
+            "como_citar": "a solução foi aprovada por um analista; cite os fatos pelas fontes "
+            "dela ([[fonte:id]] para tipo trecho, [[doc:id]] para documento) e diga que é a "
+            "solução conhecida da especificação #especificacao_numero. Confira se o caso do "
+            "usuário é o mesmo antes de aplicá-la.",
+        }
+    )
+
+
 # ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
@@ -989,6 +1010,12 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["identificador", "de", "para"],
         "additionalProperties": False,
     },
+    "buscar_solucoes_conhecidas": {
+        "type": "object",
+        "properties": {"consulta": {"type": "string", "minLength": 2, "maxLength": 500}},
+        "required": ["consulta"],
+        "additionalProperties": False,
+    },
 }
 
 DESCRICOES = {
@@ -1065,6 +1092,11 @@ DESCRICOES = {
         "Remoção de campo do leiaute não é detectável pela base (ver `aviso_leiaute`). Use em "
         "todo pedido de impacto de versão nova."
     ),
+    "buscar_solucoes_conhecidas": (
+        "Soluções já aprovadas por um analista fiscal para chamados anteriores (sintoma, solução, "
+        "fontes). `consulta`: o cStat ('1026'), a regra ('UB18-10') ou o sintoma em palavras. "
+        "Use no começo de todo atendimento de rejeição ou erro."
+    ),
 }
 
 _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable[str]]] = {
@@ -1080,6 +1112,7 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "consultar_sistema": _consultar_sistema,
     "consultar_leiaute": _consultar_leiaute,
     "comparar_versoes_nt": _comparar_versoes_nt,
+    "buscar_solucoes_conhecidas": _buscar_solucoes_conhecidas,
 }
 
 

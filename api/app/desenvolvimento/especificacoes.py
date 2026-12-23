@@ -59,8 +59,11 @@ _COLUNAS = """id, numero, conversa_id, mensagem_id, chamado_id, status, titulo, 
 _SQL_POR_MENSAGEM = "SELECT {c} FROM especificacao WHERE mensagem_id = :m".replace("{c}", _COLUNAS)
 SQL_POR_ID = "SELECT {c} FROM especificacao WHERE id = :i".replace("{c}", _COLUNAS)
 _SQL_INSERIR = """
-    INSERT INTO especificacao (conversa_id, mensagem_id, titulo, secoes, fontes, impacto_sistema)
-    VALUES (:c, :m, :titulo, CAST(:secoes AS jsonb), CAST(:fontes AS jsonb), :impacto)
+    INSERT INTO especificacao (conversa_id, mensagem_id, chamado_id, titulo, secoes, fontes,
+        impacto_sistema)
+    SELECT :c, :m, cv.chamado_id, :titulo, CAST(:secoes AS jsonb), CAST(:fontes AS jsonb),
+        :impacto
+    FROM conversa cv WHERE cv.id = :c
     RETURNING {c}""".replace("{c}", _COLUNAS)
 _SQL_EDITAR = """
     UPDATE especificacao SET titulo = coalesce(:titulo, titulo),

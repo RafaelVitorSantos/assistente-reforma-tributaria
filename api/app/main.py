@@ -22,6 +22,7 @@ from app.fontes.rotas import router as fontes_router
 from app.llm import criar_llm
 from app.logging_config import configurar_logging
 from app.suporte.chamados import router as chamados_router
+from app.suporte.solucoes import router as solucoes_router
 
 log = logging.getLogger(__name__)
 
@@ -89,3 +90,4 @@ app.include_router(fontes_router)
 app.include_router(aprovacoes_router)
 app.include_router(chamados_router)
 app.include_router(especificacoes_router)
+app.include_router(solucoes_router)

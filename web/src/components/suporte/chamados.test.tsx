@@ -5,9 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Chamados } from "./chamados";
 
 const replace = vi.fn();
+const push = vi.fn();
 let busca = new URLSearchParams();
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace, push: vi.fn() }),
+  useRouter: () => ({ replace, push }),
   usePathname: () => "/chamados",
   useSearchParams: () => busca,
 }));
@@ -76,9 +77,28 @@ describe("Chamados", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Chamado salvo.");
 
     expect(screen.queryByRole("button", { name: /resolvido/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Especificar/ })).not.toBeInTheDocument(); // rascunho
     await user.click(screen.getByRole("button", { name: "Marcar como aberto" }));
     await waitFor(() => expect(patches.at(-1)).toEqual({ status: "aberto" }));
     expect(await screen.findByRole("button", { name: "Marcar como resolvido" })).toBeInTheDocument();
+  });
+
+  it("aberto vai para o Desenvolvimento na conversa ligada ao chamado", async () => {
+    busca = new URLSearchParams(`id=${ID}`);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/chamados") return Response.json([{ ...RESUMO, status: "aberto" }]);
+        if (url === `/api/chamados/${ID}/especificar` && init?.method === "POST") {
+          return Response.json({ conversa_id: "12121212-1212-1212-1212-121212121212", status: "em_especificacao" });
+        }
+        return Response.json({ ...CHAMADO, status: "aberto" });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<Chamados />);
+    await user.click(await screen.findByRole("button", { name: "Especificar no Desenvolvimento" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/?c=12121212-1212-1212-1212-121212121212"));
   });
 
   it("mostra o erro da API ao mudar de status", async () => {

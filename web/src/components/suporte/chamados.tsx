@@ -1,6 +1,6 @@
 "use client";
 
-import { CircleAlert, CircleCheck, ClipboardList, ExternalLink } from "lucide-react";
+import { CircleAlert, CircleCheck, ClipboardList, ExternalLink, FileCheck2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
@@ -60,6 +60,7 @@ const CAMPOS: { chave: keyof Chamado; rotulo: string }[] = [
 ];
 
 function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
+  const router = useRouter();
   const [c, setC] = useState<Chamado | null>(null);
   const [rascunho, setRascunho] = useState<Partial<Chamado>>({});
   const [aviso, setAviso] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
@@ -92,6 +93,18 @@ function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
     } catch (e) {
       setAviso({ tipo: "erro", texto: msg(e) });
     } finally {
+      setSalvando(false);
+    }
+  };
+
+  const especificar = async () => {
+    setSalvando(true);
+    setAviso(null);
+    try {
+      const r = await pedir<{ conversa_id: string }>(`/api/chamados/${id}/especificar`, enviarJson("POST", {}));
+      router.push(`/?c=${r.conversa_id}`);
+    } catch (e) {
+      setAviso({ tipo: "erro", texto: msg(e) });
       setSalvando(false);
     }
   };
@@ -167,6 +180,11 @@ function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
         <Button type="button" onClick={() => void salvar()} disabled={!alterado || salvando}>
           {salvando ? "Salvando…" : "Salvar"}
         </Button>
+        {(c.status === "aberto" || c.status === "em_especificacao") && (
+          <Button type="button" variant="outline" disabled={salvando} onClick={() => void especificar()}>
+            <FileCheck2 className="size-4" aria-hidden /> Especificar no Desenvolvimento
+          </Button>
+        )}
         {TRANSICOES[c.status].map((s) => (
           <Button key={s} type="button" variant="outline" disabled={salvando} onClick={() => void salvar({ status: s })}>
             Marcar como {ROTULO_STATUS[s].toLowerCase()}

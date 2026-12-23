@@ -11,6 +11,7 @@ import {
   Pencil,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Scale,
   Search,
   SquarePen,
@@ -259,6 +260,9 @@ export function Sidebar({ aberta, recolhida, aoFechar, aoRecolher }: Props) {
           </Link>
           <Link href="/especificacoes" onClick={aoFechar} className={atalho}>
             <FileCheck2 className="size-4 text-muted-foreground" aria-hidden /> Especificações
+          </Link>
+          <Link href="/aprovacoes" onClick={aoFechar} className={atalho}>
+            <ShieldCheck className="size-4 text-muted-foreground" aria-hidden /> Aprovações
           </Link>
           <Link href="/fontes" onClick={aoFechar} className={atalho}>
             <BookOpen className="size-4 text-muted-foreground" aria-hidden /> Fontes da base

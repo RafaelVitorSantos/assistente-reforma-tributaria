@@ -1,12 +1,14 @@
 """Aprovação pelo analista fiscal: nada fiscal novo vale antes de um analista validar.
 
-- `GET /aprovacoes`: o que aguarda aprovação (alíquotas e especificações; a Etapa 5 acrescenta
-  soluções conhecidas).
+- `GET /aprovacoes`: o que aguarda aprovação (alíquotas e especificações).
 - `POST /aliquotas`: propõe uma alíquota nova. Entra `aguardando_aprovacao`, com fonte obrigatória.
 - `POST /aprovacoes/aliquota/{id}`: aprova ou rejeita. Aprovar uma linha que cobre o mesmo período
   de outra aprovada (mesmo tributo e ambiente) marca a antiga `substituida` (que continua na base).
 - `POST /aprovacoes/especificacao/{id}`: aprova ou rejeita uma especificação enviada pelo modo
-  Desenvolvimento (só as que estão `aguardando_aprovacao`).
+  Desenvolvimento (só as que estão `aguardando_aprovacao`). Aprovada e ligada a um chamado, vira
+  solução conhecida na base do Suporte (`app/suporte/solucoes.py`).
+- `POST /aprovacoes/solucao/{id}/revogar`: tira uma solução conhecida da busca do Suporte (ela
+  continua na base, com quem revogou, quando e por quê).
 
 Com `ADMIN_TOKEN` definido, os POST exigem o cabeçalho `x-admin-token` (o mesmo da tela Ingestão).
 """
@@ -23,6 +25,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import text
 
 from app.admin.rotas import _exigir_token
+from app.suporte.solucoes import criar_solucao
 
 router = APIRouter()
 
@@ -82,7 +85,7 @@ _SQL_ESPECIFICACOES_PENDENTES = """
 
 
 async def _pendentes_extras(s: Any) -> dict[str, Any]:
-    """Especificações aguardando o analista (a Etapa 5 acrescenta soluções conhecidas)."""
+    """Especificações aguardando o analista."""
     especificacoes = [
         dict(r._mapping) for r in await s.execute(text(_SQL_ESPECIFICACOES_PENDENTES))
     ]
@@ -241,6 +244,46 @@ async def decidir_especificacao(
     return {"id": especificacao_id, "status": status, **efeitos}
 
 
-async def _ao_decidir_especificacao(_s: Any, _id: UUID, _status: str) -> dict[str, Any]:
-    """Ponto de extensão: a Etapa 5 leva a solução aprovada à base do Suporte."""
-    return {}
+async def _ao_decidir_especificacao(s: Any, especificacao_id: UUID, status: str) -> dict[str, Any]:
+    """Aprovada e ligada a um chamado: a solução volta para a base do Suporte."""
+    if status != "aprovada":
+        return {}
+    return await criar_solucao(s, especificacao_id) or {}
+
+
+class Revogacao(BaseModel):
+    analista: str = Field(min_length=2, max_length=120)
+    motivo: str = Field(min_length=3, max_length=2000)
+
+
+@router.post("/aprovacoes/solucao/{solucao_id}/revogar")
+async def revogar_solucao(
+    request: Request,
+    solucao_id: int,
+    revogacao: Revogacao,
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    _exigir_token(x_admin_token)
+    async with request.app.state.sessionmaker() as s, s.begin():
+        r = (
+            await s.execute(
+                text("""UPDATE solucao_conhecida SET status = 'revogada', revogado_por = :an,
+                        revogado_em = now(), motivo_revogacao = :m
+                        WHERE id = :i AND status = 'ativa' RETURNING id"""),
+                {
+                    "an": " ".join(revogacao.analista.split()),
+                    "m": revogacao.motivo,
+                    "i": solucao_id,
+                },
+            )
+        ).scalar()
+        if r is None:
+            existe = (
+                await s.execute(
+                    text("SELECT status FROM solucao_conhecida WHERE id = :i"), {"i": solucao_id}
+                )
+            ).scalar()
+            if existe is None:
+                raise HTTPException(404, "solução não encontrada")
+            raise HTTPException(409, "solução já revogada")
+    return {"id": solucao_id, "status": "revogada"}

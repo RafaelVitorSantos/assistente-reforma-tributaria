@@ -262,11 +262,24 @@ class ServicoChat:
             ).scalar()
         return str(modo or "suporte")
 
-    def system_do_modo(self, modo: str, data_referencia: date) -> str:
+    def system_do_modo(self, modo: str, data_referencia: date, dados: str = "") -> str:
+        """Prompt base + instruções do modo + bloco de dados da conversa (chamado de origem).
+
+        O bloco de dados vai depois do `{{data_referencia}}` ser preenchido: texto do chamado
+        nunca é tratado como modelo do prompt.
+        """
         extra = self._modos.get(modo, "")
-        return montar_system(
+        system = montar_system(
             f"{self._system}\n\n{extra}" if extra else self._system, data_referencia
         )
+        return f"{system}\n\n{dados}" if dados else system
+
+    async def dados_da_conversa(self, conversa_id: UUID) -> str:
+        from app.suporte.chamados import bloco_do_chamado, chamado_da_conversa
+
+        async with self._sm() as s:
+            chamado = await chamado_da_conversa(s, conversa_id)
+        return bloco_do_chamado(chamado) if chamado else ""
 
     @staticmethod
     async def _descartar_ultimo_turno(s: AsyncSession, conversa_id: UUID, pergunta: str) -> None:
@@ -310,8 +323,9 @@ class ServicoChat:
         try:
             llm = self.verificar_llm()
             est.modelo = llm.nome
+            dados = await self.dados_da_conversa(conversa_id)
             eventos = llm.responder(
-                self.system_do_modo(modo, data_referencia),
+                self.system_do_modo(modo, data_referencia, dados),
                 [*anteriores, Mensagem("user", pergunta)],
                 criar_ferramentas(ctx),
             )
