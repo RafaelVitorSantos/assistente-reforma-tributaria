@@ -13,7 +13,7 @@
 
 .PARAMETER PgZip     chatrt-pgsql-win-x64.zip (artefato do workflow).
 .PARAMETER BancoUrl  Banco de origem do corpus. Padrão: o do .env de desenvolvimento (localhost:5433).
-.PARAMETER Versao   Texto gravado em VERSAO (padrão: git describe). Use o nome da tag, p. ex. v0.2.1.
+.PARAMETER Versao   Texto gravado em VERSAO (padrão: git describe). Use o nome da tag, p. ex. v0.3.0.
 .PARAMETER PgBin     Pasta bin do PostgreSQL 16 que tem pg_dump (padrão: dentro do -PgZip).
 #>
 [CmdletBinding()]
