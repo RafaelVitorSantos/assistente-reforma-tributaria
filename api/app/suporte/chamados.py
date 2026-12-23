@@ -132,7 +132,7 @@ def montar_chamado(conteudo: str, titulo_conversa: str | None) -> dict[str, Any]
     }
 
 
-def _impacto() -> str:
+def impacto_no_sistema() -> str:
     """Hoje só existe o conector indisponível. Quando houver integração, o impacto virá dela."""
     conector = obter_conector(get_settings().conector_sistema)
     if conector.disponivel():  # pragma: no cover - integração futura
@@ -140,7 +140,7 @@ def _impacto() -> str:
     return IMPACTO_A_CONFIRMAR
 
 
-async def _mensagem(s: AsyncSession, mensagem_id: int) -> Any:
+async def obter_mensagem(s: AsyncSession, mensagem_id: int) -> Any:
     m = (
         await s.execute(
             text("""SELECT m.id, m.papel, m.conteudo, m.conversa_id, c.modo, c.titulo
@@ -176,7 +176,7 @@ def _linha(r: Any) -> dict[str, Any]:
 @router.post("/chamados", status_code=201)
 async def criar_chamado(request: Request, pedido: NovoChamado) -> dict[str, Any]:
     async with request.app.state.sessionmaker() as s, s.begin():
-        m = await _mensagem(s, pedido.mensagem_id)
+        m = await obter_mensagem(s, pedido.mensagem_id)
         if m.papel != "assistant":
             raise HTTPException(422, "o chamado nasce de uma resposta do ChatRT")
         if m.modo != "suporte":
@@ -197,7 +197,7 @@ async def criar_chamado(request: Request, pedido: NovoChamado) -> dict[str, Any]
                     "c": m.conversa_id,
                     "m": m.id,
                     **campos,
-                    "impacto": _impacto(),
+                    "impacto": impacto_no_sistema(),
                     "fontes": json.dumps(await fontes_da_mensagem(s, m.id), ensure_ascii=False),
                 },
             )
@@ -264,7 +264,7 @@ async def editar_chamado(
 @router.get("/mensagens/{mensagem_id}/secoes")
 async def secoes_da_mensagem(request: Request, mensagem_id: int) -> dict[str, Any]:
     async with request.app.state.sessionmaker() as s:
-        m = await _mensagem(s, mensagem_id)
+        m = await obter_mensagem(s, mensagem_id)
         fontes = await fontes_da_mensagem(s, mensagem_id)
     sec = extrair_secoes(m.conteudo)
     return {

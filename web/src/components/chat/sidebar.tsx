@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   ClipboardList,
+  FileCheck2,
   FileCode2,
   MoreHorizontal,
   PanelLeftClose,
@@ -255,6 +256,9 @@ export function Sidebar({ aberta, recolhida, aoFechar, aoRecolher }: Props) {
           </Link>
           <Link href="/chamados" onClick={aoFechar} className={atalho}>
             <ClipboardList className="size-4 text-muted-foreground" aria-hidden /> Chamados
+          </Link>
+          <Link href="/especificacoes" onClick={aoFechar} className={atalho}>
+            <FileCheck2 className="size-4 text-muted-foreground" aria-hidden /> Especificações
           </Link>
           <Link href="/fontes" onClick={aoFechar} className={atalho}>
             <BookOpen className="size-4 text-muted-foreground" aria-hidden /> Fontes da base

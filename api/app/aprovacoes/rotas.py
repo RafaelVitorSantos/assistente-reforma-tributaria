@@ -1,10 +1,12 @@
 """Aprovação pelo analista fiscal: nada fiscal novo vale antes de um analista validar.
 
-- `GET /aprovacoes`: o que aguarda aprovação (alíquotas; a Etapa 5 acrescenta especificações e
+- `GET /aprovacoes`: o que aguarda aprovação (alíquotas e especificações; a Etapa 5 acrescenta
   soluções conhecidas).
 - `POST /aliquotas`: propõe uma alíquota nova. Entra `aguardando_aprovacao`, com fonte obrigatória.
 - `POST /aprovacoes/aliquota/{id}`: aprova ou rejeita. Aprovar uma linha que cobre o mesmo período
   de outra aprovada (mesmo tributo e ambiente) marca a antiga `substituida` (que continua na base).
+- `POST /aprovacoes/especificacao/{id}`: aprova ou rejeita uma especificação enviada pelo modo
+  Desenvolvimento (só as que estão `aguardando_aprovacao`).
 
 Com `ADMIN_TOKEN` definido, os POST exigem o cabeçalho `x-admin-token` (o mesmo da tela Ingestão).
 """
@@ -14,6 +16,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Header, HTTPException, Request
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -72,9 +75,18 @@ async def pendentes(request: Request) -> dict[str, Any]:
     return {"aliquotas": aliquotas, **extras}
 
 
-async def _pendentes_extras(_s: Any) -> dict[str, Any]:
-    """Ponto de extensão: a Etapa 5 acrescenta especificações e soluções conhecidas."""
-    return {}
+_SQL_ESPECIFICACOES_PENDENTES = """
+    SELECT id, numero, titulo, chamado_id, conversa_id, criado_em, atualizado_em
+    FROM especificacao WHERE status = 'aguardando_aprovacao' ORDER BY atualizado_em, numero
+"""
+
+
+async def _pendentes_extras(s: Any) -> dict[str, Any]:
+    """Especificações aguardando o analista (a Etapa 5 acrescenta soluções conhecidas)."""
+    especificacoes = [
+        dict(r._mapping) for r in await s.execute(text(_SQL_ESPECIFICACOES_PENDENTES))
+    ]
+    return {"especificacoes": especificacoes}
 
 
 @router.get("/aliquotas")
@@ -198,3 +210,37 @@ async def decidir_aliquota(
         "status": "aprovada" if decisao.decisao == "aprovar" else "rejeitada",
         "substituidas": substituidas,
     }
+
+
+@router.post("/aprovacoes/especificacao/{especificacao_id}")
+async def decidir_especificacao(
+    request: Request,
+    especificacao_id: UUID,
+    decisao: Decisao,
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> dict[str, Any]:
+    _exigir_token(x_admin_token)
+    status = "aprovada" if decisao.decisao == "aprovar" else "rejeitada"
+    async with request.app.state.sessionmaker() as s, s.begin():
+        atual = (
+            await s.execute(
+                text("SELECT status FROM especificacao WHERE id = :i FOR UPDATE"),
+                {"i": especificacao_id},
+            )
+        ).scalar()
+        if atual is None:
+            raise HTTPException(404, "especificação não encontrada")
+        if atual != "aguardando_aprovacao":
+            raise HTTPException(409, f"a especificação não está aguardando aprovação ({atual})")
+        await s.execute(
+            text("""UPDATE especificacao SET status = :st, analista = :an, decidido_em = now(),
+                nota_decisao = :n, atualizado_em = now() WHERE id = :i"""),
+            {"st": status, "an": decisao.analista, "n": decisao.nota, "i": especificacao_id},
+        )
+        efeitos = await _ao_decidir_especificacao(s, especificacao_id, status)
+    return {"id": especificacao_id, "status": status, **efeitos}
+
+
+async def _ao_decidir_especificacao(_s: Any, _id: UUID, _status: str) -> dict[str, Any]:
+    """Ponto de extensão: a Etapa 5 leva a solução aprovada à base do Suporte."""
+    return {}

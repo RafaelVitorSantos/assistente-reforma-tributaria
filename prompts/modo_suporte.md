@@ -1,7 +1,7 @@
 <!--
 Instruções do modo Suporte. Somadas ao system_assistente.md pela API (app/chat/orquestrador.py).
 Os títulos de seção abaixo são lidos pelo backend para montar o rascunho do chamado
-(app/suporte/formato.py): não os renomeie sem ajustar o parser.
+(app/suporte/chamados.py): não os renomeie sem ajustar o parser.
 -->
 
 ## Modo Suporte

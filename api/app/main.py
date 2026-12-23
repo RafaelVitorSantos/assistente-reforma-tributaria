@@ -16,6 +16,7 @@ from app.chat.orquestrador import ServicoChat, carregar_modos, carregar_system
 from app.chat.rotas import router as chat_router
 from app.config import get_settings
 from app.db import criar_engine, criar_sessionmaker
+from app.desenvolvimento.especificacoes import router as especificacoes_router
 from app.embeddings import EmbeddingProvider, ErroEmbedding, criar_provider
 from app.fontes.rotas import router as fontes_router
 from app.llm import criar_llm
@@ -87,3 +88,4 @@ app.include_router(configuracao_router)
 app.include_router(fontes_router)
 app.include_router(aprovacoes_router)
 app.include_router(chamados_router)
+app.include_router(especificacoes_router)

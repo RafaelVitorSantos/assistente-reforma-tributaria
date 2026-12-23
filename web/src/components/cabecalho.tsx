@@ -23,6 +23,9 @@ export function Cabecalho() {
         <Link href="/chamados" className="text-muted-foreground hover:text-foreground">
           Chamados
         </Link>
+        <Link href="/especificacoes" className="text-muted-foreground hover:text-foreground">
+          Especificações
+        </Link>
         <Link href="/fontes" className="text-muted-foreground hover:text-foreground">
           Fontes
         </Link>

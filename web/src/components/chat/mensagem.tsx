@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, CircleAlert, ClipboardList, Copy, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from "lucide-react";
+import { Check, CircleAlert, ClipboardList, Copy, FileCheck2, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -66,6 +66,7 @@ export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRe
   const [copiado, setCopiado] = useState(false);
   const [copiadoCliente, setCopiadoCliente] = useState(false);
   const [chamado, setChamado] = useState<{ id: string; numero: number } | null>(null);
+  const [especificacao, setEspecificacao] = useState<{ id: string; numero: number } | null>(null);
   const [criando, setCriando] = useState(false);
   const [erroAcao, setErroAcao] = useState<string | null>(null);
 
@@ -101,12 +102,12 @@ export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRe
     }
   };
 
-  const criarChamado = async () => {
+  const registrar = async (tipo: "chamados" | "especificacoes") => {
     if (!m.mensagemId || criando) return;
     setCriando(true);
     setErroAcao(null);
     try {
-      const r = await fetch("/api/chamados", {
+      const r = await fetch(`/api/${tipo}`, {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ mensagem_id: m.mensagemId }),
@@ -115,9 +116,10 @@ export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRe
       if (!r.ok || !corpo?.id || corpo.numero === undefined) {
         throw new Error(typeof corpo?.detail === "string" ? corpo.detail : `HTTP ${r.status}`);
       }
-      setChamado({ id: corpo.id, numero: corpo.numero });
+      (tipo === "chamados" ? setChamado : setEspecificacao)({ id: corpo.id, numero: corpo.numero });
     } catch (e) {
-      setErroAcao(`Não foi possível criar o chamado: ${e instanceof Error ? e.message : "falha de rede"}.`);
+      const oque = tipo === "chamados" ? "criar o chamado" : "registrar a especificação";
+      setErroAcao(`Não foi possível ${oque}: ${e instanceof Error ? e.message : "falha de rede"}.`);
     } finally {
       setCriando(false);
     }
@@ -226,7 +228,7 @@ export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRe
               </button>
             )}
             {modo === "suporte" && m.mensagemId && m.estado === "pronta" && !chamado && (
-              <button type="button" onClick={() => void criarChamado()} disabled={criando} className={acao}>
+              <button type="button" onClick={() => void registrar("chamados")} disabled={criando} className={acao}>
                 <ClipboardList className="size-3.5" aria-hidden />
                 {criando ? "Criando…" : "Criar rascunho de chamado"}
               </button>
@@ -234,6 +236,17 @@ export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRe
             {chamado && (
               <Link href={`/chamados?id=${chamado.id}`} className={`${acao} text-foreground`}>
                 <ClipboardList className="size-3.5" aria-hidden /> Chamado #{chamado.numero}
+              </Link>
+            )}
+            {modo === "desenvolvimento" && m.mensagemId && m.estado === "pronta" && !especificacao && (
+              <button type="button" onClick={() => void registrar("especificacoes")} disabled={criando} className={acao}>
+                <FileCheck2 className="size-3.5" aria-hidden />
+                {criando ? "Registrando…" : "Registrar especificação"}
+              </button>
+            )}
+            {especificacao && (
+              <Link href={`/especificacoes?id=${especificacao.id}`} className={`${acao} text-foreground`}>
+                <FileCheck2 className="size-3.5" aria-hidden /> Especificação #{especificacao.numero}
               </Link>
             )}
           </div>

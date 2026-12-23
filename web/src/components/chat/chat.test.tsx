@@ -267,11 +267,15 @@ describe("Chat nos modos", () => {
     expect(pedidos.at(-1)).toEqual({ url: "/api/chamados", corpo: { mensagem_id: 7 } });
   });
 
-  it("no modo Desenvolvimento não oferece ações de suporte", async () => {
+  it("no modo Desenvolvimento registra a especificação e não oferece ações de suporte", async () => {
     busca = new URLSearchParams("modo=desenvolvimento");
     vi.stubGlobal(
       "fetch",
-      vi.fn(async (_url: string, init?: RequestInit) => {
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === "/api/especificacoes") {
+          expect(JSON.parse(init?.body as string)).toEqual({ mensagem_id: 9 });
+          return Response.json({ id: "88888888-8888-8888-8888-888888888888", numero: 4 }, { status: 201 });
+        }
         expect(JSON.parse(init?.body as string)).toMatchObject({ modo: "desenvolvimento" });
         return new Response(
           sse(
@@ -290,5 +294,10 @@ describe("Chat nos modos", () => {
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Criar rascunho de chamado" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copiar mensagem para o cliente" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Registrar especificação" }));
+    expect(await screen.findByRole("link", { name: /Especificação #4/ })).toHaveAttribute(
+      "href",
+      "/especificacoes?id=88888888-8888-8888-8888-888888888888",
+    );
   });
 });

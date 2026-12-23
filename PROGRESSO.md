@@ -114,7 +114,7 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 - [x] 1. Base de NTs com versão, vigência, ambiente e link — **feita** (ver "Registro das etapas")
 - [x] 2. Ferramentas em código — **feita**
 - [x] 3. Modo Suporte — **feita**
-- [ ] 4. Modo Desenvolvimento
+- [x] 4. Modo Desenvolvimento — **feita**
 - [ ] 5. Ligação entre os modos
 - [ ] 6. Avaliação
 
@@ -209,6 +209,38 @@ limpos. Cópia do corpus migrada até a 0018 sem erro.
 Não testado: conversa real com o modelo (exige credencial do Claude); a qualidade do formato
 depende do modelo seguir o prompt — a Etapa 6 mede isso.
 
+### Etapa 4 — Modo Desenvolvimento (feita)
+
+Feito:
+- **Leiaute** (`api/app/desenvolvimento/leiaute.py`, ferramenta `consultar_leiaute`): cada versão de
+  NT reimprime só os grupos que muda, então o leiaute de uma versão é a última definição de cada
+  campo publicada até ela. Busca por id do campo, tag, grupo pai ou fim do XPath; devolve a versão
+  que definiu o campo e a página.
+- **Comparação de versões** (ferramenta `comparar_versoes_nt`), em código: regras e dispositivos
+  criados, alterados (palavras que saíram e entraram, por difflib) e removidos; campos novos ou
+  alterados, com atributos antes e depois (diferença só de espaço/quebra de linha não conta).
+  Remoção de campo não é afirmada: a base não consegue detectá-la, e a ferramenta avisa.
+  Conferido no corpus: NT 2025.002 1.60 → 1.61 = 2 regras criadas, 18 alteradas, 2 removidas,
+  2 campos alterados.
+- **Prompt do Desenvolvimento** (`prompts/modo_desenvolvimento.md`): formato com **Título:** e
+  as seções Resumo da mudança, Campos, Regras de validação, Cálculos, Exceções, Critérios de
+  aceite, Casos de teste, Impacto no sistema e Fonte.
+- **Especificação** (migration `0019`, `api/app/desenvolvimento/especificacoes.py`):
+  `POST /especificacoes {mensagem_id}` monta o rascunho em código a partir das seções e grava as
+  fontes válidas; `GET`, `PATCH` (edição só em rascunho). Vai para `aguardando_aprovacao` só com
+  as 7 seções obrigatórias e ao menos uma fonte. `POST /aprovacoes/especificacao/{id}` (analista,
+  com token quando `ADMIN_TOKEN` está definido) aprova ou rejeita; aprovada não se edita;
+  rejeitada volta a rascunho mantendo a nota do analista. `GET /aprovacoes` lista as pendentes.
+- **Interface:** botão "Registrar especificação" nas respostas do modo Desenvolvimento, página
+  `/especificacoes` (seções editáveis, o que falta, fontes, enviar/retirar da aprovação, decisão
+  do analista), links na barra lateral e no cabeçalho, rotas no proxy.
+- Testes: `api/tests/test_modo_desenvolvimento.py` (8), web `especificacoes.test.tsx` (3) e o
+  teste do modo Desenvolvimento em `chat.test.tsx` ampliado.
+
+Resultado: API 238 passaram / 1 pulado; ingestão 170; web 55; ruff, format, mypy, tsc e eslint
+limpos. Cópia do corpus migrada até a 0019.
+Não testado: especificação gerada pelo modelo de verdade (exige credencial do Claude).
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
@@ -232,6 +264,13 @@ depende do modelo seguir o prompt — a Etapa 6 mede isso.
    sistema é sempre "impacto a confirmar no Delphi" até existir o conector.
 10. Etapa 3: as rotas de aprovação de alíquota continuam fora do proxy do navegador (exigem token
    direto na API); a tela de aprovações fica para a Etapa 5.
+11. Etapa 4: a comparação não afirma remoção de campo do leiaute (a base guarda só o que cada
+   versão reimprime); remoção de regra é afirmada porque cada versão tem todas as regras.
+12. Etapa 4: especificação sem fonte citada ou sem alguma seção obrigatória não vai para aprovação;
+   especificação aprovada não se edita (mudança vira nova especificação).
+13. Branch: uma outra sessão trocou a branch da pasta durante o trabalho e as commits das Etapas
+   1–3 caíram na `main` local (nada foi enviado). Movi-as para `feat/modos-suporte-desenvolvimento`
+   e devolvi a `main` local ao `origin/main`. A branch agora parte do `origin/main` atual (e7450d3).
 
 ## Pendências
 

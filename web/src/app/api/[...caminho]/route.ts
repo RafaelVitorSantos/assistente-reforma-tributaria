@@ -10,9 +10,9 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|fontes\/nt|xml\/analises\/[0-9a-f-]{36}|chamados|chamados\/[0-9a-f-]{36}|mensagens\/\d+\/secoes|admin\/ingestao|admin\/configuracao)$/,
-  POST: /^(chat|chamados|xml\/analisar|admin\/coleta|admin\/curadoria\/\d+\/desfazer|admin\/configuracao\/(credencial|testar|coleta|abrir-login|atualizar))$/,
-  PATCH: /^(conversas|chamados)\/[0-9a-f-]{36}$/,
+  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|fontes\/nt|xml\/analises\/[0-9a-f-]{36}|chamados|chamados\/[0-9a-f-]{36}|especificacoes|especificacoes\/[0-9a-f-]{36}|mensagens\/\d+\/secoes|admin\/ingestao|admin\/configuracao)$/,
+  POST: /^(chat|chamados|especificacoes|xml\/analisar|admin\/coleta|admin\/curadoria\/\d+\/desfazer|admin\/configuracao\/(credencial|testar|coleta|abrir-login|atualizar))$/,
+  PATCH: /^(conversas|chamados|especificacoes)\/[0-9a-f-]{36}$/,
   DELETE: /^conversas\/[0-9a-f-]{36}$/,
 };
 

@@ -811,6 +811,65 @@ async def _consultar_sistema(ctx: ContextoFerramentas, entrada: dict[str, Any]) 
 
 
 # ---------------------------------------------------------------------------------------------
+# consultar_leiaute e comparar_versoes_nt (Etapa 4: modo Desenvolvimento, em código)
+
+
+async def _consultar_leiaute(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.desenvolvimento.leiaute import consultar_leiaute
+
+    async with ctx.sessionmaker() as s:
+        r = await consultar_leiaute(
+            s,
+            entrada["identificador"],
+            entrada["termo"],
+            _data(entrada, ctx),
+            entrada.get("versao"),
+        )
+    ctx.documentos.update(c["documento_id"] for c in r.get("campos", []))
+    if "versao_consultada" in r:
+        ctx.documentos.add(r["versao_consultada"]["documento_id"])
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "cada campo: [[doc:documento_id]] da versão que o "
+                    "definiu, com a página"
+                }
+                if r.get("campos")
+                else {}
+            ),
+        }
+    )
+
+
+async def _comparar_versoes_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.desenvolvimento.leiaute import comparar_versoes
+
+    async with ctx.sessionmaker() as s:
+        r = await comparar_versoes(s, entrada["identificador"], entrada["de"], entrada["para"])
+    for d in r.get("dispositivos", []):
+        ctx.recuperados.update(i for i in (d["trecho_id_anterior"], d["trecho_id_novo"]) if i)
+    ctx.documentos.update(c["documento_id"] for c in r.get("campos", []))
+    for lado in ("de", "para"):
+        if lado in r:
+            ctx.documentos.add(r[lado]["documento_id"])
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "regra/dispositivo: [[fonte:trecho_id_novo]] (ou "
+                    "trecho_id_anterior, se removido); campo: [[doc:documento_id]]"
+                }
+                if "erro" not in r
+                else {}
+            ),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "buscar_legislacao": {
@@ -909,6 +968,27 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["identificador"],
         "additionalProperties": False,
     },
+    "consultar_leiaute": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "termo": {"type": "string", "minLength": 2, "maxLength": 120},
+            "versao": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "data_referencia": DATA,
+        },
+        "required": ["identificador", "termo"],
+        "additionalProperties": False,
+    },
+    "comparar_versoes_nt": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "de": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "para": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+        },
+        "required": ["identificador", "de", "para"],
+        "additionalProperties": False,
+    },
 }
 
 DESCRICOES = {
@@ -971,6 +1051,20 @@ DESCRICOES = {
         "sem_data) e as datas como estão na NT. Use para 'já está em produção?', 'quando entra "
         "em homologação?', 'qual a versão vigente?'."
     ),
+    "consultar_leiaute": (
+        "Campos do leiaute de uma NT ('NT 2025.002') na versão pedida (ou na que vale na data): "
+        "id do campo, tag, descrição, tipo, tamanho, ocorrência, observação, XPath, grupo pai, "
+        "versão que definiu o campo e página. `termo`: id do campo ('UB23'), tag ('vDif'), grupo "
+        "pai ('UB01', devolve os filhos) ou fim do XPath ('gIBSUF/pIBSUF'). Use antes de "
+        "especificar qualquer campo."
+    ),
+    "comparar_versoes_nt": (
+        "O que mudou entre duas versões da mesma NT ('1.60' para '1.61'), calculado em código: "
+        "regras e dispositivos criados, alterados (com as palavras que saíram e entraram) e "
+        "removidos, e campos do leiaute novos ou alterados (com os atributos antes e depois). "
+        "Remoção de campo do leiaute não é detectável pela base (ver `aviso_leiaute`). Use em "
+        "todo pedido de impacto de versão nova."
+    ),
 }
 
 _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable[str]]] = {
@@ -984,6 +1078,8 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "calcular_tributos": _calcular_tributos,
     "explicar_rejeicao": _explicar_rejeicao,
     "consultar_sistema": _consultar_sistema,
+    "consultar_leiaute": _consultar_leiaute,
+    "comparar_versoes_nt": _comparar_versoes_nt,
 }
 
 

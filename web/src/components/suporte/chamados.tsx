@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { FonteResposta } from "@/lib/chat";
+import { enviarJson, mensagemDeErro as msg, pedir } from "@/lib/pedir";
 
 export type StatusChamado = "rascunho" | "aberto" | "em_especificacao" | "resolvido" | "descartado";
 
@@ -58,17 +59,6 @@ const CAMPOS: { chave: keyof Chamado; rotulo: string }[] = [
   { chave: "mensagem_cliente", rotulo: "Mensagem para o cliente" },
 ];
 
-async function pedir<T>(url: string, init?: RequestInit): Promise<T> {
-  const r = await fetch(url, init);
-  const corpo = (await r.json().catch(() => null)) as (T & { detail?: unknown }) | null;
-  if (!r.ok || corpo === null) {
-    throw new Error(typeof corpo?.detail === "string" ? corpo.detail : `HTTP ${r.status}`);
-  }
-  return corpo;
-}
-
-const msg = (e: unknown) => (e instanceof Error ? e.message : "falha de rede");
-
 function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
   const [c, setC] = useState<Chamado | null>(null);
   const [rascunho, setRascunho] = useState<Partial<Chamado>>({});
@@ -94,11 +84,7 @@ function Detalhe({ id, aoMudar }: { id: string; aoMudar: () => void }) {
     setSalvando(true);
     setAviso(null);
     try {
-      const novo = await pedir<Chamado>(`/api/chamados/${id}`, {
-        method: "PATCH",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ ...rascunho, ...extra }),
-      });
+      const novo = await pedir<Chamado>(`/api/chamados/${id}`, enviarJson("PATCH", { ...rascunho, ...extra }));
       setC(novo);
       setRascunho({});
       setAviso({ tipo: "ok", texto: "Chamado salvo." });
