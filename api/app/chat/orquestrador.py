@@ -163,6 +163,10 @@ class ServicoChat:
             self._llm = self._fabrica_llm()
         return self._llm
 
+    def trocar_llm(self) -> None:
+        """A credencial mudou (tela Configurações): o próximo turno cria o provedor de novo."""
+        self._llm = None
+
     async def abrir(
         self,
         pergunta: str,

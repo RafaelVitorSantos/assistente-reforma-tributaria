@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import health
+from app.admin.configuracao import router as configuracao_router
 from app.admin.rotas import router as admin_router
 from app.analise.rotas import router as xml_router
 from app.chat.orquestrador import ServicoChat, carregar_system
@@ -41,7 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             app.state.sessionmaker,
             embeddings,
             settings,
-            lambda: criar_llm(settings),
+            lambda: criar_llm(get_settings()),  # relido após a tela Configurações
             system,
         )
     aquecimento = None
@@ -78,4 +79,5 @@ app.include_router(health.router)
 app.include_router(chat_router)
 app.include_router(xml_router)
 app.include_router(admin_router)
+app.include_router(configuracao_router)
 app.include_router(fontes_router)

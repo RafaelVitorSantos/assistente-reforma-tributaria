@@ -25,8 +25,13 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 
+from app.config import arquivo_env, get_settings, recarregar_do_arquivo
 from sqlalchemy import Engine, text
+
+from chatrt_ingest import curadoria
+from chatrt_ingest.fontes.portal_nfe import chave_versao
 
 log = logging.getLogger(__name__)
 BRASILIA = timezone(timedelta(hours=-3))  # sem horário de verão desde 2019
@@ -35,7 +40,8 @@ DESDE = date(2025, 1, 1)  # NTs mais antigas não entram na curadoria
 
 # NTs do Portal NF-e fora do escopo (reforma tributária do consumo), com o motivo. Conferido em
 # 04/12/2026 lendo o início de cada PDF: nenhuma trata de IBS/CBS/IS (no máximo 2 menções).
-# Uma NT que sair daqui precisa de entrada em FONTES_NT (CRTs, histórico).
+# Uma NT que sair daqui precisa de entrada em FONTES_NT (CRTs, histórico). NTs novas fora daqui e
+# de FONTES_NT passam pela curadoria automática (ADR 0026), que também decide o escopo.
 NTS_FORA_DO_ESCOPO: dict[str, str] = {
     "2014.001": "EPEC (evento prévio de emissão em contingência)",
     "2014.002": "serviço de distribuição de DF-e",
@@ -131,20 +137,41 @@ def _passo_leis(origem: str) -> list[str] | None:
 
 
 def _passo_nts(origem: str) -> list[str]:
-    from chatrt_ingest.__main__ import FONTES_NT, cmd_ingerir_nt
+    from chatrt_ingest.__main__ import _engine, cmd_ingerir_nt, todas_fontes_nt
     from chatrt_ingest.fontes.portal_nfe import PortalNFe
 
-    itens = PortalNFe().listar()
+    engine = _engine()
+    portal = PortalNFe()
+    itens = portal.listar()
     # só NTs publicadas desde 2025 (o escopo é a reforma tributária): as antigas do portal não
     # são novidade nem pedem decisão
     recentes = {i.numero for i in itens if i.vigente and i.publicacao and i.publicacao >= DESDE}
-    novas = sorted(recentes - set(FONTES_NT) - set(NTS_FORA_DO_ESCOPO))
-    cmd_ingerir_nt(argparse.Namespace(nt=None, origem=origem))
-    return [
-        f"NT {n} está no Portal NF-e e não está configurada em FONTES_NT (CRTs, histórico): "
+    fora = set(NTS_FORA_DO_ESCOPO) | curadoria.fora_do_escopo(engine)
+    novas = sorted(recentes - set(todas_fontes_nt(engine)) - fora)
+    pendentes = [p for n in novas if (p := _curar_nt(engine, portal, itens, n))]
+    cmd_ingerir_nt(argparse.Namespace(nt=None, origem=origem))  # já com as NTs curadas agora
+    return pendentes
+
+
+def _curar_nt(engine: Engine, portal: Any, itens: list[Any], numero: str) -> str | None:
+    """Curadoria automática da NT nova (ADR 0026). Devolve o item de curadoria pendente, ou None
+    quando ela foi resolvida (aceita, incerta ou fora do escopo)."""
+    pendente = (
+        f"NT {numero} está no Portal NF-e e não está configurada em FONTES_NT (CRTs, histórico): "
         "avaliar antes de ingerir"
-        for n in novas
-    ]
+    )
+    if curadoria.desfeita(engine, "nt", numero):
+        return f"{pendente} (curadoria automática desfeita na tela)"
+    versoes = sorted((i for i in itens if i.numero == numero), key=lambda i: chave_versao(i.versao))
+    if not versoes:
+        return pendente
+    try:
+        v = curadoria.curar_nt(engine, numero, portal.baixar_pdf(versoes[-1].url))
+    except Exception as exc:  # sem credencial, LLM ou portal fora do ar: fica pendente
+        log.warning("curadoria automática da NT %s indisponível: %s", numero, exc)
+        return f"{pendente} (curadoria automática indisponível: {type(exc).__name__})"
+    log.info("curadoria automática da NT %s: %s %s", numero, v.veredito, v.motivo or "")
+    return None
 
 
 def _passo_atos(_origem: str) -> list[str] | None:
@@ -265,6 +292,26 @@ def concluir_pedido(engine: Engine, pedido_id: int, resultados: list[ResultadoPa
         )
 
 
+def _agora_no_banco(engine: Engine) -> datetime:
+    with engine.connect() as c:
+        return c.execute(text("SELECT now()")).scalar_one()  # type: ignore[no-any-return]
+
+
+def atender_pedidos_do_ciclo(
+    engine: Engine, inicio: datetime, resultados: list[ResultadoPasso]
+) -> int:
+    """Pedido manual feito durante um ciclo é atendido por ele, em vez de rodar outro ciclo inteiro
+    logo depois. Os passos que o ciclo já tinha feito antes do pedido não são refeitos: o ciclo
+    começou poucos minutos antes, e a próxima coleta diária os confere de novo."""
+    falhou = any(r.status == "falha" for r in resultados)
+    with engine.begin() as c:
+        return c.execute(
+            text("""UPDATE coleta_pedido SET status = :s, iniciado_em = :i, finalizado_em = now()
+                    WHERE status = 'pendente' AND pedido_em >= :i"""),
+            {"s": "falha" if falhou else "concluido", "i": inicio},
+        ).rowcount
+
+
 def agendador(engine: Engine, hora: int = HORA_PADRAO, intervalo: float = 60.0) -> None:
     """Laço do contêiner `coletor`: pedido manual (a cada minuto) e coleta diária."""
     log.info("agendador no ar: coleta diária às %02d:00 (Brasília)", hora)
@@ -275,14 +322,30 @@ def agendador(engine: Engine, hora: int = HORA_PADRAO, intervalo: float = 60.0) 
         )
     while True:
         try:
+            hora = _hora_configurada(hora)
             pedido = pedido_pendente(engine)
             if pedido is not None:
-                concluir_pedido(engine, pedido, coletar(engine, "manual"))
+                inicio = _agora_no_banco(engine)
+                resultados = coletar(engine, "manual")
+                concluir_pedido(engine, pedido, resultados)
+                atender_pedidos_do_ciclo(engine, inicio, resultados)
             elif devida(engine, hora):
-                coletar(engine, "agendada")
+                inicio = _agora_no_banco(engine)
+                atender_pedidos_do_ciclo(engine, inicio, coletar(engine, "agendada"))
         except Exception:
             log.exception("ciclo do agendador falhou")
         time.sleep(intervalo)
+
+
+def _hora_configurada(atual: int) -> int:
+    """A hora da coleta pode ser trocada na tela Configurações sem reiniciar o coletor."""
+    if arquivo_env() is None:
+        return atual
+    recarregar_do_arquivo()
+    nova = get_settings().coletor_hora
+    if nova != atual:
+        log.info("hora da coleta diária mudou para %02d:00 (Brasília)", nova)
+    return nova
 
 
 def proxima_execucao(hora: int = HORA_PADRAO, momento: datetime | None = None) -> date:

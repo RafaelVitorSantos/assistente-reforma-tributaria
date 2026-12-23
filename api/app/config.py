@@ -1,7 +1,10 @@
+import os
+import re
 from functools import lru_cache
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -62,7 +65,69 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3001"]
 
+    # Instalação Windows (ADR 0025): o chatrt.ps1 passa o caminho do .env para a tela Configurações
+    # gravar a credencial e a hora da coleta. Vazio (Docker, dev, testes) = tela só de leitura.
+    chatrt_env_file: str | None = None
+
+    @field_validator(
+        "claude_code_oauth_token", "anthropic_api_key", "voyage_api_key", mode="before"
+    )
+    @classmethod
+    def _vazio_e_nenhum(cls, v: Any) -> Any:
+        # `CHAVE=` no .env não é credencial
+        return None if isinstance(v, str) and not v.strip() else v
+
 
 @lru_cache
 def get_settings() -> Settings:
     return Settings()
+
+
+# chaves que a tela Configurações grava no .env e que os processos recarregam sem reiniciar
+CHAVES_EDITAVEIS = ("LLM_PROVIDER", "CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "COLETOR_HORA")
+_LINHA = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
+
+
+def arquivo_env() -> Path | None:
+    caminho = os.environ.get("CHATRT_ENV_FILE")
+    return Path(caminho) if caminho else None
+
+
+def ler_env(caminho: Path) -> dict[str, str]:
+    valores: dict[str, str] = {}
+    for linha in caminho.read_text(encoding="utf-8-sig").splitlines():
+        if m := _LINHA.match(linha):
+            valores[m.group(1)] = m.group(2).strip()
+    return valores
+
+
+def gravar_env(caminho: Path, novos: dict[str, str]) -> None:
+    """Troca ou acrescenta chaves, mantendo o resto. Regrava o mesmo arquivo (mantém a permissão
+    que o instalador deu: só o usuário do Windows lê)."""
+    linhas = caminho.read_text(encoding="utf-8-sig").splitlines() if caminho.exists() else []
+    faltam = dict(novos)
+    saida = []
+    for linha in linhas:
+        m = _LINHA.match(linha)
+        if m and m.group(1) in faltam:
+            chave = m.group(1)
+            saida.append(f"{chave}={faltam.pop(chave)}")
+        else:
+            saida.append(linha)
+    saida += [f"{k}={v}" for k, v in faltam.items()]
+    with caminho.open("w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(saida) + "\n")
+
+
+def recarregar_do_arquivo() -> None:
+    """Relê do .env as chaves editáveis (a tela Configurações pode tê-las mudado)."""
+    caminho = arquivo_env()
+    if caminho is None or not caminho.exists():
+        return
+    valores = ler_env(caminho)
+    for chave in CHAVES_EDITAVEIS:
+        if valores.get(chave):
+            os.environ[chave] = valores[chave]
+        else:
+            os.environ.pop(chave, None)
+    get_settings.cache_clear()

@@ -15,7 +15,10 @@ param(
     [ValidateSet('', 'assinatura', 'api', 'depois')][string]$Modo = '',
     [string]$Segredo = '',
     [switch]$SemNavegador,
-    [switch]$Sim
+    [switch]$Sim,
+    [string]$Fonte = '',   # atualizar: pasta local com os arquivos da release (testes), no lugar do GitHub
+    [switch]$Pausar,       # espera Enter no fim (atalho "ChatRT - Atualizar", que abre uma janela)
+    [switch]$Religar       # atualizar: liga o ChatRT de novo no fim (botão da tela Configurações)
 )
 
 Set-StrictMode -Version 2
@@ -37,14 +40,16 @@ function Get-Config {
 function Invoke-Iniciar([bool]$AbrirNavegador) {
     $cfg = Get-Config
     $apiPorta = $cfg['API_PORTA']; $webPorta = $cfg['WEB_PORTA']
-    if ((-not $cfg.Contains('CLAUDE_CODE_OAUTH_TOKEN') -or -not $cfg['CLAUDE_CODE_OAUTH_TOKEN']) -and
-        (-not $cfg.Contains('ANTHROPIC_API_KEY') -or -not $cfg['ANTHROPIC_API_KEY'])) {
-        Write-Aviso 'Sem credencial do Claude: o chat não vai responder. Rode: chatrt.ps1 configurar'
+    $semCredencial = (-not $cfg.Contains('CLAUDE_CODE_OAUTH_TOKEN') -or -not $cfg['CLAUDE_CODE_OAUTH_TOKEN']) -and
+        (-not $cfg.Contains('ANTHROPIC_API_KEY') -or -not $cfg['ANTHROPIC_API_KEY'])
+    if ($semCredencial) {
+        Write-Aviso 'Sem credencial do Claude: o chat não vai responder. Configure na tela Configurações do ChatRT.'
     }
     Write-Host 'Iniciando o ChatRT...'
     Start-Postgres
 
     $env:PYTHONUTF8 = '1'
+    $env:CHATRT_ENV_FILE = $P.Env   # a tela Configurações grava a credencial e a hora da coleta aqui
     $env:API_URL = "http://127.0.0.1:$apiPorta"
     Start-Servico 'api' $P.Python @('-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', $apiPorta, '--log-level', 'warning', '--no-access-log') (Join-Path $P.App 'api')
     Start-Servico 'coletor' $P.Python @('-m', 'chatrt_ingest', 'agendador', '--hora', $cfg['COLETOR_HORA']) $P.Coletor
@@ -59,7 +64,8 @@ function Invoke-Iniciar([bool]$AbrirNavegador) {
     }
     $url = "http://localhost:$webPorta"
     Write-Host "ChatRT no ar: $url" -ForegroundColor Green
-    if ($AbrirNavegador) { Start-Process $url }
+    # sem credencial, abre direto na tela Configurações (o chat não responde sem ela)
+    if ($AbrirNavegador) { Start-Process $(if ($semCredencial) { "$url/configuracoes" } else { $url }) }
 }
 
 function Invoke-Backup {
@@ -113,7 +119,7 @@ function Invoke-Configurar {
         $modo = switch ($r) { '1' { 'assinatura' } '2' { 'api' } default { 'depois' } }
     }
     if ($modo -eq 'depois') {
-        Write-Aviso 'Sem credencial o chat não responde. Para configurar: chatrt.ps1 configurar'
+        Write-Aviso 'Sem credencial o chat não responde. Configure na tela Configurações do ChatRT.'
         return
     }
     $valor = $Segredo
@@ -149,6 +155,31 @@ function Invoke-Configurar {
     if (Get-ServicoPid 'api') { Write-Host 'Reinicie o ChatRT para valer: chatrt.ps1 parar; chatrt.ps1 abrir' }
 }
 
+function Invoke-Atualizar {
+    # O instalar.ps1 desta pasta não troca o próprio código (ele roda de dentro dela). O bootstrap
+    # baixa o pacote novo, desliga o ChatRT, troca a pasta app e roda o instalar.ps1 novo com -Atualizar.
+    $dl = Join-Path $Raiz 'download'
+    New-Item -ItemType Directory -Force $dl | Out-Null
+    $boot = Join-Path $dl 'atualizar.ps1'
+    $baixou = $false
+    if ($Fonte) {
+        Copy-Item (Join-Path $Fonte 'instalar.ps1') $boot -Force; $baixou = $true
+    } else {
+        # o bootstrap mais novo da release; sem internet aqui, o download do pacote também falharia
+        & curl.exe -L --fail --silent --retry 3 -o $boot 'https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest/download/instalar.ps1'
+        $baixou = ($LASTEXITCODE -eq 0)
+    }
+    if (-not $baixou) { Copy-Item (Join-Path $PSScriptRoot 'bootstrap.ps1') $boot -Force }
+    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $boot, '-Raiz', $Raiz, '-Atualizar')
+    if ($Fonte) { $a += @('-Fonte', $Fonte) }
+    Push-Location $Raiz  # fora da pasta app, que o bootstrap apaga e recria
+    try { & $ps @a; $rc = $LASTEXITCODE } finally { Pop-Location }
+    if ($rc -ne 0) { throw "A atualização terminou com erro (código $rc)." }
+    Write-Host ''
+    Write-Host 'ChatRT atualizado. Abra pelo atalho "ChatRT".' -ForegroundColor Green
+}
+
 function Invoke-Atalhos {
     $sh = New-Object -ComObject WScript.Shell
     $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
@@ -157,15 +188,17 @@ function Invoke-Atalhos {
     New-Item -ItemType Directory -Force $pastaMenu | Out-Null
     $defs = @(
         @{ Nome = 'ChatRT'; Cmd = 'abrir'; Desc = 'Abre o ChatRT (liga tudo e abre o navegador)'; Janela = 7 },
-        @{ Nome = 'ChatRT - Parar'; Cmd = 'parar'; Desc = 'Desliga o ChatRT e libera a memória'; Janela = 7 }
+        @{ Nome = 'ChatRT - Parar'; Cmd = 'parar'; Desc = 'Desliga o ChatRT e libera a memória'; Janela = 7 },
+        @{ Nome = 'ChatRT - Atualizar'; Cmd = 'atualizar -Pausar'; Desc = 'Atualiza o ChatRT para a versão mais nova (mantém os dados)'; Janela = 1 }
     )
     $locais = @($pastaMenu, [Environment]::GetFolderPath('Desktop'))
     foreach ($d in $defs) {
         foreach ($pasta in $locais) {
-            if ($d.Cmd -eq 'parar' -and $pasta -ne $pastaMenu) { continue }  # área de trabalho: só o "ChatRT"
+            if ($d.Cmd -ne 'abrir' -and $pasta -ne $pastaMenu) { continue }  # área de trabalho: só o "ChatRT"
             $lnk = $sh.CreateShortcut((Join-Path $pasta "$($d.Nome).lnk"))
             $lnk.TargetPath = $ps
-            $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$script`" $($d.Cmd) -Raiz `"$Raiz`""
+            $oculta = if ($d.Janela -eq 7) { '-WindowStyle Hidden ' } else { '' }  # atualizar mostra o progresso
+            $lnk.Arguments = "-NoProfile -ExecutionPolicy Bypass $oculta-File `"$script`" $($d.Cmd) -Raiz `"$Raiz`""
             $lnk.WorkingDirectory = $Raiz
             $lnk.Description = $d.Desc
             $lnk.WindowStyle = $d.Janela
@@ -191,7 +224,21 @@ try {
             Push-Location $P.Coletor
             try { & $P.Python -m chatrt_ingest coletar --origem manual } finally { Pop-Location }
         }
-        'atualizar' { & (Join-Path $PSScriptRoot 'instalar.ps1') -Raiz $Raiz -Atualizar }
+        'atualizar' {
+            $ok = $false
+            try {
+                Invoke-Atualizar
+                $ok = $true
+                if ($Religar) {
+                    # o script novo, que acabou de ser instalado
+                    $ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+                    & $ps -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Raiz 'app\instalador\chatrt.ps1') iniciar
+                }
+            } finally {
+                if ($ok -and $Religar) { Start-Sleep -Seconds 5 }
+                elseif ($Pausar) { Read-Host 'Pressione Enter para fechar' | Out-Null }
+            }
+        }
         'configurar' { Invoke-Configurar }
         'atalhos' { Invoke-Atalhos }
         'desinstalar' {

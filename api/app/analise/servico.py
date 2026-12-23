@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import asdict
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.analise import regras as r
 from app.analise.leitura import Documento, ErroXml, ler
-from app.analise.xsd import PACOTE, validar
+from app.analise.xsd import PACOTE, PACOTE_PUBLICADO, validar
 
 # A leitura e o XSD gastam CPU (segundos num documento grande): no máximo 4 análises ao mesmo
 # tempo; as demais esperam a vez em vez de disputar o processador com o chat e a busca.
@@ -50,6 +50,37 @@ _SQL_TRECHOS_REGRA = """
     FROM regra_validacao r JOIN documento_fonte d ON d.id = r.nt_id AND d.status = 'ativo'
     WHERE r.codigo = ANY(CAST(:codigos AS text[])) ORDER BY r.codigo, d.data_publicacao DESC
 """
+
+
+# Passos do coletor de que a análise depende: NTs (situação das regras), tabelas (CST e cClassTrib)
+# e avisos do Portal DF-e (adiamentos). O coletor roda todo dia; dois dias sem coleta bem-sucedida
+# de algum deles é atraso.
+_PASSOS_DA_ANALISE = ("coletor:nts", "coletor:tabelas", "coletor:avisos")
+COLETA_ATRASADA = timedelta(days=2)
+
+_SQL_COLETA = """
+    SELECT fonte,
+           max(finalizado_em) FILTER (WHERE status IN ('sucesso', 'sem_novidade')) AS ultima_ok,
+           (array_agg(detalhes->'curadoria_pendente' ORDER BY iniciado_em DESC))[1] AS curadoria
+    FROM ingestao_log WHERE fonte = ANY(CAST(:passos AS text[])) GROUP BY fonte
+"""
+
+
+async def _atualizacao(s: AsyncSession, agora: datetime) -> dict[str, Any]:
+    """De quando são os dados que a análise usou: pacote do XSD e última coleta de cada passo."""
+    resultado = await s.execute(text(_SQL_COLETA), {"passos": list(_PASSOS_DA_ANALISE)})
+    linhas = {x.fonte: x for x in resultado}
+    datas = [linhas[p].ultima_ok if p in linhas else None for p in _PASSOS_DA_ANALISE]
+    # a coleta vale pelo passo mais atrasado: regra nova com tabela velha ainda erra
+    ultima = None if any(d is None for d in datas) else min(d for d in datas if d is not None)
+    curadoria = sum(len(x.curadoria) for x in linhas.values() if isinstance(x.curadoria, list))
+    return {
+        "pacote_xsd": PACOTE,
+        "pacote_xsd_publicado_em": PACOTE_PUBLICADO.isoformat(),
+        "ultima_coleta": ultima.isoformat() if ultima else None,
+        "coleta_atrasada": ultima is None or agora - ultima > COLETA_ATRASADA,
+        "curadoria_pendente": curadoria,
+    }
 
 
 def _classificar(
@@ -104,6 +135,7 @@ async def analisar(
         doc = await asyncio.to_thread(ler, conteudo)
         erros_xsd, sem_assinatura = await asyncio.to_thread(validar, doc.raiz)
     async with sessionmaker() as s:
+        atualizacao = await _atualizacao(s, datetime.now(UTC))
         tabelas = await _tabelas(s, data_referencia)
         achados_brutos = r.aplicar(doc, tabelas)
         codigos = sorted({a.codigo for a in achados_brutos})
@@ -165,7 +197,8 @@ async def analisar(
         "regras_avaliadas": list(r.CODIGOS),
         "regras_que_nao_se_aplicam": nao_se_aplicam,
         "recalculo": r.recalculo(doc),
-        "limites": r.LIMITES,
+        "limites": [*r.limites_do_documento(doc), *r.LIMITES],
+        "atualizacao": atualizacao,
     }
 
 

@@ -1,12 +1,14 @@
 "use client";
 
 import { Check, CircleAlert, Copy, LoaderCircle, RefreshCw } from "lucide-react";
+import Link from "next/link";
 import { useState } from "react";
 
 import { Resposta } from "@/components/chat/resposta";
 import type { MensagemUI } from "@/components/chat/chat";
 import type { RefCitacao } from "@/lib/citacoes";
 import { dataBr } from "@/lib/formatos";
+import { textoVisivel } from "@/lib/xml-no-chat";
 
 const ROTULO_FERRAMENTA: Record<string, string> = {
   buscar_legislacao: "Buscando na legislação",
@@ -50,7 +52,7 @@ export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFo
   if (m.papel === "user") {
     return (
       <div className="ml-auto max-w-[85%] rounded-3xl bg-card px-4 py-2.5 text-[15px] leading-relaxed">
-        <p className="whitespace-pre-wrap">{m.texto}</p>
+        <p className="whitespace-pre-wrap">{textoVisivel(m.texto)}</p>
         <p className="mt-1 text-right text-xs text-muted-foreground">vigência em {dataBr(m.dataReferencia)}</p>
       </div>
     );
@@ -108,6 +110,14 @@ export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFo
       {(m.estado === "erro" || m.estado === "recusada") && (
         <p role="alert" className="text-destructive">
           {m.erro}
+          {m.erro && /acesso ao Claude|CLAUDE_CODE_OAUTH_TOKEN|ANTHROPIC_API_KEY/.test(m.erro) && (
+            <>
+              {" "}
+              <Link href="/configuracoes" className="font-medium underline underline-offset-4">
+                Abrir Configurações
+              </Link>
+            </>
+          )}
         </p>
       )}
       {m.estado === "interrompida" && <p className="text-xs text-muted-foreground">Resposta interrompida.</p>}

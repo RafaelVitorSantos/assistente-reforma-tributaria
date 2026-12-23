@@ -1,6 +1,6 @@
 "use client";
 
-import { FileUp, LoaderCircle, Sparkles } from "lucide-react";
+import { CircleAlert, FileUp, LoaderCircle, Sparkles } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 
@@ -47,7 +47,56 @@ export type Analise = {
     totais: Record<string, { informado: string | null; soma_dos_itens: string | null }>;
   };
   limites: string[];
+  /** De quando são os dados usados. Ausente em análises gravadas antes deste campo existir. */
+  atualizacao?: Atualizacao;
 };
+
+export type Atualizacao = {
+  pacote_xsd: string;
+  pacote_xsd_publicado_em: string;
+  ultima_coleta: string | null;
+  coleta_atrasada: boolean;
+  curadoria_pendente: number;
+};
+
+function dataHoraBr(iso: string): string {
+  return new Date(iso).toLocaleString("pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "short",
+  });
+}
+
+/** Pacote do XSD e última coleta das NTs, tabelas e avisos; alerta quando a base pode estar velha. */
+export function DadosUsados({ u }: { u: Atualizacao }) {
+  const coleta = u.ultima_coleta ? dataHoraBr(u.ultima_coleta) : "nenhuma coleta automática registrada";
+  return (
+    <section aria-label="Dados usados na análise" className="text-xs text-muted-foreground">
+      {u.coleta_atrasada && (
+        <p role="alert" className="mb-2 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-foreground">
+          <CircleAlert className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+          <span>
+            As regras e tabelas podem estar desatualizadas:{" "}
+            {u.ultima_coleta
+              ? `a última coleta completa das fontes oficiais foi em ${coleta}.`
+              : "não há registro de coleta completa das fontes oficiais."}{" "}
+            Rode a coleta na tela{" "}
+            <Link href="/admin" className="underline">
+              Ingestão
+            </Link>{" "}
+            (ou <code>chatrt.ps1 coletar</code>) e analise de novo.
+          </span>
+        </p>
+      )}
+      <p>
+        Dados usados: leiaute do pacote {u.pacote_xsd} (publicado em {dataBr(u.pacote_xsd_publicado_em)}); situação das
+        regras, tabelas e avisos coletados em {coleta}.
+        {u.curadoria_pendente > 0 &&
+          ` ${u.curadoria_pendente} ${u.curadoria_pendente === 1 ? "item aguarda" : "itens aguardam"} curadoria na tela Ingestão (ainda não aplicados).`}
+      </p>
+    </section>
+  );
+}
 
 const SITUACAO: Record<string, string> = {
   definida: "definida",
@@ -176,6 +225,7 @@ function Diagnostico({ a }: { a: Analise }) {
   const totalAchados = a.achados.length;
   return (
     <div className="flex flex-col gap-5" aria-live="polite">
+      {a.atualizacao && <DadosUsados u={a.atualizacao} />}
       <section aria-label="Resumo do documento" className="rounded-lg border p-4">
         <h2 className="mb-2 font-medium">Resumo do documento</h2>
         <dl className="grid grid-cols-[max-content_minmax(0,1fr)] gap-x-4 gap-y-1 text-sm sm:grid-cols-[max-content_minmax(0,1fr)_max-content_minmax(0,1fr)]">

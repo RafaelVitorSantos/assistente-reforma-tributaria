@@ -22,6 +22,7 @@ import logging
 from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from app.logging_config import mascarar
 from sqlalchemy import Connection, Engine, text
@@ -31,6 +32,7 @@ from chatrt_ingest.nt.vigencia_nt import (
     FONTE_IBSCBS,
     NOTA_DERIVADA,
     NOTA_DERIVADA_GENERICA,
+    Vig,
     VigenciaRegra,
     _extensoes,
     calcular,
@@ -65,6 +67,9 @@ class FonteNT:
     secoes: bool = False
     # NT específica do Simples (2026.005): a resposta mostra também a obrigatoriedade legal
     camada_legal_simples: bool = False
+    # configurada pela curadoria automática sem concordância entre as leituras (ADR 0026): as
+    # regras entram `incerta` (atenção no validador, nunca rejeição) até alguém conferir
+    incerta: bool = False
 
     @property
     def identificador(self) -> str:
@@ -210,6 +215,38 @@ def _texto_trecho(numero: str, r: RegraNT) -> str:
     )
 
 
+NOTA_CURADORIA_INCERTA = (
+    "NT configurada pela curadoria automática sem concordância entre as duas leituras (ou com "
+    "fato que não está no texto da NT): situação incerta até a conferência; data lida: {data}"
+)
+
+
+def _linha_vigencia(
+    fonte: FonteNT, regra_id: int, crt: int, mod: int, x: Vig, trecho_id: int
+) -> dict[str, Any]:
+    linha = {
+        "r": regra_id,
+        "crt": crt,
+        "mod": mod,
+        "s": x.situacao,
+        "vi": x.inicio,
+        "p": x.precisao,
+        "h": x.homologacao,
+        "f": x.fonte,
+        "n": x.nota,
+        "t": trecho_id,
+    }
+    if fonte.incerta and x.situacao in ("definida", "implementacao_futura"):
+        nota = NOTA_CURADORIA_INCERTA.format(data=x.inicio or "nenhuma")
+        linha |= {
+            "s": "incerta",
+            "vi": None,
+            "p": None,
+            "n": " | ".join(filter(None, [x.nota, nota])),
+        }
+    return linha
+
+
 def _gravar_versao(
     conn: Connection,
     fonte: FonteNT,
@@ -353,18 +390,7 @@ def _gravar_versao(
             VALUES (:r, :crt, :mod, :s, :vi, :p, :h, :f, :n, :t)
             """),
             [
-                {
-                    "r": regra_id,
-                    "crt": crt,
-                    "mod": mod,
-                    "s": x.situacao,
-                    "vi": x.inicio,
-                    "p": x.precisao,
-                    "h": x.homologacao,
-                    "f": x.fonte,
-                    "n": x.nota,
-                    "t": trecho_id,
-                }
+                _linha_vigencia(fonte, regra_id, crt, mod, x, trecho_id)
                 for (crt, mod), x in vig.por_crt_modelo.items()
             ],
         )

@@ -26,7 +26,18 @@ function Get-Arq([string]$Nome) {
     return $dest
 }
 
-Write-Host 'ChatRT - baixando o instalador...' -ForegroundColor Cyan
+$app = Join-Path $Raiz 'app'
+$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$antes = $null
+if ($Atualizar) {
+    if (-not (Test-Path (Join-Path $Raiz 'instalado.json'))) {
+        throw "O ChatRT nao esta instalado em $Raiz. Use o Instalar-ChatRT.exe."
+    }
+    $antes = Get-Content (Join-Path $app 'VERSAO') -ErrorAction SilentlyContinue | Select-Object -First 1
+    Write-Host 'ChatRT - baixando a atualizacao...' -ForegroundColor Cyan
+} else {
+    Write-Host 'ChatRT - baixando o instalador...' -ForegroundColor Cyan
+}
 $sums = Get-Arq 'SHA256SUMS.txt'
 $zip = Get-Arq 'chatrt-app.zip'
 $esperado = $null
@@ -34,15 +45,31 @@ foreach ($l in Get-Content $sums) { if ($l -match '^([0-9a-fA-F]{64})\s+\*?chatr
 if (-not $esperado) { throw 'SHA256SUMS.txt nao lista chatrt-app.zip.' }
 if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $esperado.ToUpper()) { throw 'chatrt-app.zip nao confere com o SHA256SUMS.txt.' }
 
-$app = Join-Path $Raiz 'app'
 if (Test-Path (Join-Path $app '.git')) { throw "$app e uma pasta de desenvolvimento; use instalador\instalar.ps1 direto." }
+if ($Atualizar -and $antes) {
+    # nunca volta para uma versao mais antiga (por exemplo, a release publicada sobre um pacote de teste mais novo)
+    $nova = & tar.exe -xOf $zip VERSAO 2>$null | Select-Object -First 1
+    $vNova = $null; $vAntes = $null
+    if ("$nova" -match '(\d+\.\d+\.\d+)') { $vNova = [version]$Matches[1] }
+    if ("$antes" -match '(\d+\.\d+\.\d+)') { $vAntes = [version]$Matches[1] }
+    if ($vNova -and $vAntes -and $vNova -lt $vAntes) {
+        throw "A versao publicada ($nova) e mais antiga que a instalada ($antes). Nada foi alterado."
+    }
+}
+# o ChatRT ligado prende arquivos da pasta app: desliga antes de trocar
+$ctl = Join-Path $app 'instalador\chatrt.ps1'
+if (Test-Path $ctl) { & $ps -NoProfile -ExecutionPolicy Bypass -File $ctl parar -Raiz $Raiz | Out-Null }
 if (Test-Path $app) { Remove-Item $app -Recurse -Force }
 New-Item -ItemType Directory -Force $app | Out-Null
 & tar.exe -xf $zip -C $app
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao extrair chatrt-app.zip.' }
+if ($Atualizar) {
+    $depois = Get-Content (Join-Path $app 'VERSAO') -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $antes) { $antes = '?' }
+    Write-Host "Versao instalada: $antes -> nova: $depois" -ForegroundColor Cyan
+}
 
 # A politica de execucao padrao do Windows bloqueia .ps1 em arquivo: processo novo com Bypass.
-$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $app 'instalador\instalar.ps1'), '-Raiz', $Raiz)
 if ($Fonte) { $a += @('-Fonte', $Fonte) }
 if ($Atualizar) { $a += '-Atualizar' }

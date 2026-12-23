@@ -263,7 +263,7 @@ def test_historico_vira_transcricao_no_prompt() -> None:
 
 def test_factory_padrao_e_agent_sdk_e_exige_token() -> None:
     assert Settings().llm_provider == "agent_sdk"
-    with pytest.raises(ErroLLM, match="claude setup-token"):
+    with pytest.raises(ErroLLM, match="Configurações"):
         criar_llm(Settings(llm_provider="agent_sdk", claude_code_oauth_token=None))
 
 

@@ -164,3 +164,57 @@ def test_analise_gravada_sem_o_xml_e_a_ferramenta(base: Engine, cliente: TestCli
     assert "inválido" in invalida["erro"]
     inexistente, _ = asyncio.run(chamar({"arquivo_id": "00000000-0000-0000-0000-000000000000"}))
     assert "não encontrada" in inexistente["erro"]
+
+
+@pytest.mark.integracao
+def test_resultado_diz_de_quando_sao_os_dados(base: Engine, cliente: TestClient) -> None:
+    with base.begin() as c:
+        c.execute(text("TRUNCATE ingestao_log RESTART IDENTITY"))
+    nunca = _enviar(cliente, MODELO).json()["atualizacao"]
+    assert nunca["pacote_xsd"] == "PL_010h_v1.03"
+    assert nunca["pacote_xsd_publicado_em"] == "2026-11-13"
+    assert (nunca["ultima_coleta"], nunca["coleta_atrasada"]) == (None, True)
+
+    with base.begin() as c:
+        passos = [("nts", 30, ["NT 2026.011"]), ("tabelas", 5, []), ("avisos", 5, [])]
+        for passo, horas, curadoria in passos:
+            c.execute(
+                text("""INSERT INTO ingestao_log (origem, fonte, iniciado_em, finalizado_em, status,
+                        detalhes) VALUES ('agendada', :f, now() - make_interval(hours => :h),
+                        now() - make_interval(hours => :h), 'sem_novidade', CAST(:d AS jsonb))"""),
+                {
+                    "f": f"coletor:{passo}",
+                    "h": horas,
+                    "d": json.dumps({"curadoria_pendente": curadoria}),
+                },
+            )
+    em_dia = _enviar(cliente, MODELO).json()["atualizacao"]
+    assert em_dia["coleta_atrasada"] is False
+    assert em_dia["curadoria_pendente"] == 1
+    assert em_dia["ultima_coleta"] is not None
+
+    with base.begin() as c:  # NTs falhando há 3 dias: a última bem-sucedida ficou velha
+        c.execute(
+            text("""UPDATE ingestao_log SET finalizado_em = now() - interval '3 days',
+                    iniciado_em = now() - interval '3 days' WHERE fonte = 'coletor:nts'""")
+        )
+        c.execute(
+            text("""INSERT INTO ingestao_log (origem, fonte, finalizado_em, status)
+                    VALUES ('agendada', 'coletor:nts', now(), 'falha')""")
+        )
+    atrasada = _enviar(cliente, MODELO).json()["atualizacao"]
+    assert atrasada["coleta_atrasada"] is True
+    assert atrasada["curadoria_pendente"] == 0  # o ciclo mais recente das NTs não trouxe curadoria
+
+    with base.begin() as c:
+        c.execute(text("TRUNCATE ingestao_log RESTART IDENTITY"))
+
+
+@pytest.mark.integracao
+def test_documento_de_2027_registra_cbs_nao_conferida(cliente: TestClient) -> None:
+    em_2027 = MODELO.replace(b"2026-11-20T10:00:00-03:00", b"2027-02-10T10:00:00-03:00").replace(
+        b"<pCBS>0.9000</pCBS>", b"<pCBS>8.8000</pCBS>"
+    )
+    r = _enviar(cliente, em_2027, data="2027-02-10").json()
+    assert not [a for a in r["achados"] if a["codigo"] == "UB56-10"]
+    assert "UB56-10" in r["limites"][0]

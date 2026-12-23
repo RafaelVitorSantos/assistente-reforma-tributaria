@@ -30,7 +30,11 @@ from chatrt_ingest.fontes.portal_nfe import chave_versao
 log = logging.getLogger(__name__)
 ARQUIVO_EFEITOS = Path(__file__).with_name("efeitos.yaml")
 # aviso recente sem efeito curado que fala de produção/adiamento de NT: curadoria pendente
-_RX_PEDE_CURADORIA = re.compile(r"\bNT\b.*\b(postergad|adiad|suspens|produ[çc][ãa]o)", re.I | re.S)
+# "NT_2026.008" (nome do arquivo, como no aviso 3022) e "Notas Técnicas" também contam
+_RX_PEDE_CURADORIA = re.compile(
+    r"\b(?:NTs?(?![a-z])|Notas?\s+T[ée]cnicas?).*\b(postergad|adiad|suspens|produ[çc][ãa]o)",
+    re.I | re.S,
+)
 INICIO_CURADORIA = date(2026, 1, 1)
 
 
@@ -38,7 +42,7 @@ INICIO_CURADORIA = date(2026, 1, 1)
 class Efeito:
     nt: str
     versao: str
-    efeito: str  # "adia" | "suspende"
+    efeito: str  # "adia" | "suspende" | "incerto" (curadoria automática sem concordância)
     de: date | None
     para: date | None
 
@@ -48,6 +52,8 @@ class ResumoAvisos:
     novos: list[str] = field(default_factory=list)
     existentes: int = 0
     pendentes_curadoria: list[str] = field(default_factory=list)
+    # os mesmos avisos, para a curadoria automática (ADR 0026)
+    avisos_pendentes: list[Aviso] = field(default_factory=list)
 
 
 @dataclass
@@ -81,6 +87,8 @@ def _resumo_efeitos(aviso: Aviso, efeitos: list[Efeito]) -> str | None:
         if e.efeito == "adia" and e.para:
             de = f" de {e.de:%d/%m/%Y}" if e.de else ""
             partes.append(f"{e.nt} v{e.versao}: produção adiada{de} para {e.para:%d/%m/%Y}")
+        elif e.efeito == "incerto":
+            partes.append(f"{e.nt} v{e.versao}: produção possivelmente alterada (a conferir)")
         else:
             partes.append(f"{e.nt} v{e.versao}: produção suspensa")
     return f"Aviso do Portal DF-e (SVRS) de {aviso.data:%d/%m/%Y}. Efeito: " + "; ".join(partes)
@@ -92,6 +100,13 @@ def ingerir_avisos(
     efeitos = carregar_efeitos() if efeitos is None else efeitos
     resumo = ResumoAvisos()
     with engine.begin() as conn:
+        automaticos = {
+            r.chave
+            for r in conn.execute(
+                text("""SELECT chave FROM curadoria_automatica
+                        WHERE tipo = 'aviso' AND desfeita_em IS NULL""")
+            )
+        }
         for a in sorted(avisos, key=lambda x: (x.data, int(x.id))):
             ident = identificador(a.id)
             hash_ = hashlib.sha256(a.texto.encode("utf-8")).hexdigest()
@@ -103,10 +118,12 @@ def ingerir_avisos(
             ).first()
             if (
                 a.id not in efeitos
+                and a.id not in automaticos
                 and a.data >= INICIO_CURADORIA
                 and _RX_PEDE_CURADORIA.search(a.texto)
             ):
                 resumo.pendentes_curadoria.append(f"{a.id} ({a.data:%d/%m/%Y}): {a.titulo}")
+                resumo.avisos_pendentes.append(a)
             ef = efeitos.get(a.id, [])
             if ja:
                 resumo.existentes += 1
@@ -145,6 +162,18 @@ def ingerir_avisos(
                     },
                 ).scalar_one()
             )
+            # texto do aviso mudou: os efeitos da curadoria automática acompanham a versão nova
+            conn.execute(
+                text("""INSERT INTO aviso_efeito (documento_id, nt_identificador, nt_versao,
+                            efeito, data_anterior, data_nova, observacao, origem)
+                        SELECT :d, nt_identificador, nt_versao, efeito, data_anterior, data_nova,
+                               observacao, 'automatica'
+                        FROM aviso_efeito ae JOIN documento_fonte df ON df.id = ae.documento_id
+                        WHERE df.identificador = :i AND df.status = 'ativo'
+                          AND ae.origem = 'automatica'
+                        ON CONFLICT DO NOTHING"""),
+                {"i": ident, "d": doc_id},
+            )
             conn.execute(
                 text("""UPDATE documento_fonte SET status = 'substituido'
                         WHERE identificador = :i AND id <> :d AND status = 'ativo'"""),
@@ -176,13 +205,14 @@ def ingerir_avisos(
 def _sincronizar_efeitos(
     conn: Connection, doc_id: int, trecho_id: int, aviso: Aviso, efeitos: list[Efeito]
 ) -> None:
-    """Efeitos do aviso = os do efeitos.yaml (a curadoria pode vir depois da ingestão).
+    """Efeitos do aviso = os do efeitos.yaml (a curadoria pode vir depois da ingestão), mais os da
+    curadoria automática (ADR 0026), que o YAML substitui para a mesma NT e versão.
 
     Remover um efeito do YAML apaga o registro, mas não desfaz datas já movidas: para isso,
     recalcule a vigência das NTs (ADR 0019).
     """
     conn.execute(
-        text("""DELETE FROM aviso_efeito WHERE documento_id = :d
+        text("""DELETE FROM aviso_efeito WHERE documento_id = :d AND origem = 'yaml'
                 AND NOT ((nt_identificador, nt_versao) IN
                     (SELECT * FROM unnest(CAST(:nts AS text[]), CAST(:vs AS text[]))))"""),
         {"d": doc_id, "nts": [e.nt for e in efeitos], "vs": [e.versao for e in efeitos]},
@@ -191,11 +221,12 @@ def _sincronizar_efeitos(
         conn.execute(
             text("""
             INSERT INTO aviso_efeito (documento_id, trecho_id, nt_identificador, nt_versao, efeito,
-                data_anterior, data_nova)
-            VALUES (:d, :t, :nt, :v, :e, :de, :para)
+                data_anterior, data_nova, origem)
+            VALUES (:d, :t, :nt, :v, :e, :de, :para, 'yaml')
             ON CONFLICT (documento_id, nt_identificador, nt_versao) DO UPDATE SET
                 trecho_id = EXCLUDED.trecho_id, efeito = EXCLUDED.efeito,
-                data_anterior = EXCLUDED.data_anterior, data_nova = EXCLUDED.data_nova
+                data_anterior = EXCLUDED.data_anterior, data_nova = EXCLUDED.data_nova,
+                origem = 'yaml'
             """),
             {
                 "d": doc_id,
@@ -207,12 +238,60 @@ def _sincronizar_efeitos(
                 "para": e.para,
             },
         )
-    # o resumo do efeito vai no contexto do trecho (busca e embedding): mudou, re-embute
+    _atualizar_contexto(conn, doc_id, trecho_id, aviso)
+
+
+def _atualizar_contexto(conn: Connection, doc_id: int, trecho_id: int, aviso: Aviso) -> None:
+    """O resumo dos efeitos (YAML e automáticos) vai no contexto do trecho (busca e embedding):
+    mudou, re-embute."""
+    todos = [
+        Efeito(r.nt_identificador, r.nt_versao, r.efeito, r.data_anterior, r.data_nova)
+        for r in conn.execute(
+            text("""SELECT nt_identificador, nt_versao, efeito, data_anterior, data_nova
+                    FROM aviso_efeito WHERE documento_id = :d ORDER BY id"""),
+            {"d": doc_id},
+        )
+    ]
     conn.execute(
         text("""UPDATE trecho SET contexto = :c, embedding = NULL, embedding_modelo = NULL
                 WHERE id = :t AND contexto IS DISTINCT FROM :c"""),
-        {"t": trecho_id, "c": _resumo_efeitos(aviso, efeitos)},
+        {"t": trecho_id, "c": _resumo_efeitos(aviso, todos)},
     )
+
+
+def aplicar_efeitos_automaticos(engine: Engine, aviso: Aviso, efeitos: list[dict[str, Any]]) -> int:
+    """Grava os efeitos da curadoria automática (origem 'automatica'). Efeito do YAML para a mesma
+    NT e versão prevalece (ON CONFLICT DO NOTHING). As datas mudam no próximo `aplicar_avisos`."""
+    from chatrt_ingest.curadoria import data_br
+
+    with engine.begin() as conn:
+        doc = conn.execute(
+            text("""SELECT d.id, t.id AS trecho_id FROM documento_fonte d
+                    JOIN trecho t ON t.documento_id = d.id AND t.chave_dispositivo = 'aviso'
+                    WHERE d.identificador = :i AND d.status = 'ativo'"""),
+            {"i": identificador(aviso.id)},
+        ).first()
+        if doc is None:
+            return 0
+        n = 0
+        for e in efeitos:
+            n += conn.execute(
+                text("""INSERT INTO aviso_efeito (documento_id, trecho_id, nt_identificador,
+                            nt_versao, efeito, data_anterior, data_nova, origem)
+                        VALUES (:d, :t, :nt, :v, :e, :de, :para, 'automatica')
+                        ON CONFLICT (documento_id, nt_identificador, nt_versao) DO NOTHING"""),
+                {
+                    "d": doc.id,
+                    "t": doc.trecho_id,
+                    "nt": e["nt"],
+                    "v": e["versao"],
+                    "e": e["efeito"],
+                    "de": data_br(e["de"]),
+                    "para": data_br(e["para"]),
+                },
+            ).rowcount
+        _atualizar_contexto(conn, int(doc.id), int(doc.trecho_id), aviso)
+    return n
 
 
 _RX_VERSAO_NA_FONTE = re.compile(r"\bv(\d+\.\d+[a-z]?)\b")
@@ -292,10 +371,79 @@ def _efeitos_ativos(conn: Connection) -> list[dict[str, Any]]:
     ]
 
 
+# como a linha estava antes do efeito (Desfazer da curadoria automática restaura daqui)
+_SNAPSHOT = """antes_do_aviso = jsonb_build_object('situacao', situacao,
+    'vigencia_inicio', vigencia_inicio, 'vigencia_fim', vigencia_fim, 'precisao', precisao,
+    'fonte', fonte, 'nota', nota, 'aviso_efeito_id', aviso_efeito_id)"""
+
+
+def _linhas_da_versao(conn: Connection, e: dict[str, Any], para: date | None) -> list[Any]:
+    """Linhas `definida` da NT cuja data veio da versão que o aviso afeta."""
+    linhas = conn.execute(
+        text("""
+        SELECT rv.regra_validacao_id AS r, rv.crt, rv.modelo, rv.vigencia_inicio,
+               rv.vigencia_fim, rv.fonte, d.versao AS versao_doc, r.codigo
+        FROM regra_vigencia rv
+        JOIN regra_validacao r ON r.id = rv.regra_validacao_id
+        JOIN documento_fonte d ON d.id = r.nt_id
+        WHERE d.identificador = :nt AND d.tipo = 'nt' AND rv.situacao = 'definida'
+          AND (CAST(:para AS date) IS NULL OR rv.vigencia_inicio < :para)
+        """),
+        {"nt": e["nt_identificador"], "para": para},
+    ).all()
+    return [
+        x
+        for x in linhas
+        if (
+            versao_na_fonte(x.fonte)
+            or versao_em_que_a_data_surgiu(
+                _sequencia(conn, e["nt_identificador"], x.codigo, x.crt, x.modelo), x.versao_doc
+            )
+        )
+        == e["nt_versao"]
+    ]
+
+
+def _aplicar_incerto(conn: Connection, e: dict[str, Any]) -> int:
+    """Curadoria automática sem concordância: as regras da versão ficam `incerta`, nenhuma data muda
+    para uma data lida; a anterior fica na nota."""
+    fonte = (
+        f"aviso Portal DF-e {e['id_portal']} ({e['data_aviso']:%d/%m/%Y}): pode ter alterado a "
+        f"produção da {e['nt_identificador']} v{e['nt_versao']} (curadoria automática sem "
+        "concordância; confirme na SEFAZ)"
+    )
+    n = 0
+    for x in _linhas_da_versao(conn, e, None):
+        conn.execute(
+            text(
+                f"""UPDATE regra_vigencia SET {_SNAPSHOT}, situacao = 'incerta',
+                vigencia_inicio = NULL, precisao = NULL, fonte = :f, aviso_efeito_id = :a,
+                nota = concat_ws(' | ', nota, CAST(:n AS text))
+                WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""  # noqa: S608 (_SNAPSHOT é constante do módulo)
+            ),
+            {
+                "f": fonte,
+                "a": e["id"],
+                "n": f"data anterior {x.vigencia_inicio:%d/%m/%Y} ({x.fonte})",
+                "r": x.r,
+                "c": x.crt,
+                "m": x.modelo,
+            },
+        )
+        n += 1
+    return n
+
+
 def aplicar_avisos(engine: Engine) -> ResumoAplicacao:
     resumo = ResumoAplicacao()
     with engine.begin() as conn:
         for e in _efeitos_ativos(conn):
+            if e["efeito"] == "incerto":
+                n = _aplicar_incerto(conn, e)
+                resumo.linhas_regra += n
+                chave = f"{e['nt_identificador']} v{e['nt_versao']}"
+                resumo.por_nt[chave] = resumo.por_nt.get(chave, 0) + n
+                continue
             if e["efeito"] != "adia" or e["data_nova"] is None:
                 log.warning("efeito %s de aviso ainda não suportado: %s", e["efeito"], e)
                 continue
@@ -306,35 +454,19 @@ def aplicar_avisos(engine: Engine) -> ResumoAplicacao:
                 + (f" de {e['data_anterior']:%d/%m/%Y}" if e["data_anterior"] else "")
                 + f" para {para:%d/%m/%Y}"
             )
-            linhas = conn.execute(
-                text("""
-                SELECT rv.regra_validacao_id AS r, rv.crt, rv.modelo, rv.vigencia_inicio,
-                       rv.vigencia_fim, rv.fonte, d.versao AS versao_doc, r.codigo
-                FROM regra_vigencia rv
-                JOIN regra_validacao r ON r.id = rv.regra_validacao_id
-                JOIN documento_fonte d ON d.id = r.nt_id
-                WHERE d.identificador = :nt AND d.tipo = 'nt' AND rv.situacao = 'definida'
-                  AND rv.vigencia_inicio < :para
-                """),
-                {"nt": e["nt_identificador"], "para": para},
-            ).all()
             n = 0
-            for x in linhas:
-                origem = versao_na_fonte(x.fonte) or versao_em_que_a_data_surgiu(
-                    _sequencia(conn, e["nt_identificador"], x.codigo, x.crt, x.modelo),
-                    x.versao_doc,
-                )
-                if origem != e["nt_versao"]:
-                    continue
+            for x in _linhas_da_versao(conn, e, para):
                 anterior = f"data anterior {x.vigencia_inicio:%d/%m/%Y} ({x.fonte})"
                 chave_rv = {"r": x.r, "c": x.crt, "m": x.modelo}
                 if x.vigencia_fim is not None and x.vigencia_fim <= para:
                     conn.execute(
-                        text("""UPDATE regra_vigencia SET situacao = 'sem_efeitos',
+                        text(
+                            f"""UPDATE regra_vigencia SET {_SNAPSHOT}, situacao = 'sem_efeitos',
                             vigencia_inicio = NULL, vigencia_fim = NULL, precisao = NULL,
                             fonte = :f, aviso_efeito_id = :a,
                             nota = concat_ws(' | ', nota, CAST(:n AS text))
-                            WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""),
+                            WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""  # noqa: S608 (_SNAPSHOT é constante do módulo)
+                        ),
                         {
                             "f": fonte_aviso,
                             "a": e["id"],
@@ -344,10 +476,13 @@ def aplicar_avisos(engine: Engine) -> ResumoAplicacao:
                     )
                 else:
                     conn.execute(
-                        text("""UPDATE regra_vigencia SET vigencia_inicio = :p, precisao = 'dia',
+                        text(
+                            f"""UPDATE regra_vigencia SET {_SNAPSHOT}, vigencia_inicio = :p,
+                            precisao = 'dia',
                             fonte = :f, aviso_efeito_id = :a,
                             nota = concat_ws(' | ', nota, CAST(:n AS text))
-                            WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""),
+                            WHERE regra_validacao_id = :r AND crt = :c AND modelo = :m"""  # noqa: S608 (_SNAPSHOT é constante do módulo)
+                        ),
                         {"p": para, "f": fonte_aviso, "a": e["id"], "n": anterior, **chave_rv},
                     )
                 n += 1
