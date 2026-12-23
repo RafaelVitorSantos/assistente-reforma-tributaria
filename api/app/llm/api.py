@@ -48,7 +48,10 @@ class ApiLLMProvider:
     ) -> None:
         if cliente is None:
             if not api_key:
-                raise ErroLLM("LLM_PROVIDER=api exige ANTHROPIC_API_KEY no .env")
+                raise ErroLLM(
+                    "falta configurar o acesso ao Claude: abra Configurações no ChatRT "
+                    "(ou defina ANTHROPIC_API_KEY no .env)"
+                )
             from anthropic import AsyncAnthropic
 
             cliente = AsyncAnthropic(api_key=api_key)

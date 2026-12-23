@@ -198,6 +198,22 @@ def test_excecoes_e_anos() -> None:
     assert "UB56-10" not in codigos(em_2027.replace("<pCBS>0.9000</pCBS>", "<pCBS>8.8000</pCBS>"))
 
 
+def test_ano_sem_aliquota_na_nt_fica_registrado_nos_limites() -> None:
+    # a NT só fixa a CBS até 2026 e o IBS até 2028: depois, a regra não confere e o resultado diz
+    def limites(ano: int, xml: str = MODELO) -> list[str]:
+        doc = ler(xml.replace("2026-11-20T10:00:00-03:00", f"{ano}-02-10T10:00:00-03:00").encode())
+        return r.limites_do_documento(doc)
+
+    assert limites(2026) == []
+    (cbs,) = limites(2027)
+    assert "CBS (pCBS) não foi conferida (UB56-10)" in cbs
+    assert "de 2025 a 2026" in cbs and "de 2027 ainda será publicada" in cbs
+    regras = [re.search(r"\((UB[\d-]+)\)", x).group(1) for x in limites(2029)]  # type: ignore[union-attr]
+    assert regras == ["UB56-10", "UB18-10", "UB37-10"]
+    # devolução dispensa as regras de alíquota: nada a registrar
+    assert limites(2027, troca("<finNFe>1</finNFe>", "<finNFe>4</finNFe>")) == []
+
+
 def test_grupos_por_cst_e_excecao_da_perda_em_estoque() -> None:
     sem_grupo = re.sub(r"<gIBSCBS>.*?</gIBSCBS>", "", MODELO)
     assert "UB13-30" in codigos(sem_grupo)

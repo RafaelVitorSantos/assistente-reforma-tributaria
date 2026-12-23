@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { AnaliseXml, perguntaDoAchado, type Achado, type Analise } from "./analise-xml";
+import { AnaliseXml, DadosUsados, perguntaDoAchado, type Achado, type Analise, type Atualizacao } from "./analise-xml";
 
 const ACHADO: Achado = {
   codigo: "UB56-10",
@@ -102,5 +102,31 @@ describe("AnaliseXml", () => {
 describe("perguntaDoAchado", () => {
   it("cita o código, o item e o id da análise", () => {
     expect(perguntaDoAchado(ACHADO, ANALISE.id)).toContain(`UB56-10 do item 1 da análise de XML ${ANALISE.id}`);
+  });
+});
+
+describe("DadosUsados", () => {
+  const EM_DIA: Atualizacao = {
+    pacote_xsd: "PL_010h_v1.03",
+    pacote_xsd_publicado_em: "2026-11-13",
+    ultima_coleta: "2026-12-21T07:05:00+00:00",
+    coleta_atrasada: false,
+    curadoria_pendente: 0,
+  };
+
+  it("mostra o pacote e a coleta, sem alerta quando está em dia", () => {
+    render(<DadosUsados u={EM_DIA} />);
+    expect(screen.getByLabelText("Dados usados na análise")).toHaveTextContent(
+      "leiaute do pacote PL_010h_v1.03 (publicado em 13/11/2026); situação das regras, tabelas e avisos coletados em 21/12/2026, 04:05",
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("alerta coleta atrasada ou inexistente e conta a curadoria pendente", () => {
+    const { rerender } = render(<DadosUsados u={{ ...EM_DIA, coleta_atrasada: true, curadoria_pendente: 2 }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("podem estar desatualizadas: a última coleta completa das fontes oficiais foi em 21/12/2026, 04:05");
+    expect(screen.getByText(/2 itens aguardam curadoria/)).toBeInTheDocument();
+    rerender(<DadosUsados u={{ ...EM_DIA, ultima_coleta: null, coleta_atrasada: true }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("não há registro de coleta completa");
   });
 });

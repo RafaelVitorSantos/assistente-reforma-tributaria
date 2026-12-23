@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,7 @@ from typing import Any
 import xmlschema
 
 PACOTE = "PL_010h_v1.03"  # NT 2026.006 v1.00, NT 2026.008 v1.01, NT 2026.005 v1.00 (13/11/2026)
+PACOTE_PUBLICADO = date(2026, 11, 13)  # data do pacote no Portal NF-e; troca junto com PACOTE
 DIR = Path(__file__).parent / "schemas" / PACOTE
 MAX_ERROS = 50
 

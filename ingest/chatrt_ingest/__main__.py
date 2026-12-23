@@ -27,7 +27,7 @@ from app.logging_config import configurar_logging
 from sqlalchemy import Engine, create_engine, text
 
 from chatrt_ingest.atos.pipeline_atos import CATALOGO_ATOS, ingerir_atos
-from chatrt_ingest.avisos.parser import URL_AVISOS_NFE, parse_avisos
+from chatrt_ingest.avisos.parser import URL_AVISOS_NFE, Aviso, parse_avisos
 from chatrt_ingest.avisos.pipeline import aplicar_avisos, ingerir_avisos
 from chatrt_ingest.cobertura import relatorio as relatorio_cobertura
 from chatrt_ingest.embutir import embutir_pendentes, semear_cache
@@ -150,12 +150,34 @@ FONTES_NT = {
 }
 
 
+def todas_fontes_nt(engine: Engine) -> dict[str, FonteNT]:
+    """`FONTES_NT` (curadoria manual) + as NTs da curadoria automática (ADR 0026), depois delas. A
+    manual prevalece para o mesmo número."""
+    from chatrt_ingest.curadoria import configuracoes_nt
+
+    todas = dict(FONTES_NT)
+    for numero, cfg in configuracoes_nt(engine).items():
+        todas.setdefault(
+            numero,
+            FonteNT(
+                numero,
+                cfg["escopo"],
+                frozenset(cfg["crts"]),
+                historico=cfg["historico"],
+                secoes=cfg.get("secoes", False),
+                incerta=cfg["incerta"],
+            ),
+        )
+    return todas
+
+
 def cmd_ingerir_nt(args: argparse.Namespace) -> None:
     engine = _engine()
     portal = PortalNFe()
     itens = portal.listar()
-    for numero in sorted(args.nt or FONTES_NT, key=list(FONTES_NT).index):
-        fonte = FONTES_NT[numero]
+    fontes = todas_fontes_nt(engine)
+    for numero in sorted(args.nt or fontes, key=list(fontes).index):
+        fonte = fontes[numero]
         versoes = []
         for item in sorted(
             (i for i in itens if i.numero == numero), key=lambda i: chave_versao(i.versao)
@@ -199,9 +221,33 @@ def cmd_ingerir_avisos(args: argparse.Namespace) -> None:
         f"avisos do Portal DF-e ({bruto}): {len(avisos)} na página, {len(r.novos)} novos, "
         f"{r.existentes} já na base"
     )
+    pendentes = {a.id: a for a in r.avisos_pendentes}
     for p in r.pendentes_curadoria:
-        print(f"   curadoria pendente (efeito na vigência?): {p}")
+        aviso = pendentes[p.split(" ", 1)[0]]
+        resolvido = _curar_aviso(aviso)
+        if resolvido:
+            print(f"   curadoria automática: {p} -> {resolvido}")
+        else:
+            print(f"   curadoria pendente (efeito na vigência?): {p}")
     _aplicar_avisos()
+
+
+def _curar_aviso(aviso: Aviso) -> str | None:
+    """Curadoria automática do aviso (ADR 0026). None: fica pendente (sem credencial ou erro)."""
+    from chatrt_ingest.avisos.pipeline import aplicar_efeitos_automaticos
+    from chatrt_ingest.curadoria import curar_aviso, desfeita
+
+    engine = _engine()
+    if desfeita(engine, "aviso", aviso.id):
+        return None  # desfeita na tela: fica para a curadoria manual
+    try:
+        v = curar_aviso(engine, aviso.id, aviso.data, aviso.texto)
+    except Exception as exc:  # sem credencial, LLM fora do ar: a curadoria fica pendente
+        print(f"   curadoria automática indisponível ({type(exc).__name__}: {exc})")
+        return None
+    aplicar_efeitos_automaticos(engine, aviso, v.aplicado["efeitos"])
+    efeitos = ", ".join(f"{e['nt']} v{e['versao']} {e['efeito']}" for e in v.aplicado["efeitos"])
+    return f"{v.veredito} ({efeitos or 'sem efeito em NF-e/NFC-e'})"
 
 
 def cmd_precedencia_nt(_args: argparse.Namespace) -> None:

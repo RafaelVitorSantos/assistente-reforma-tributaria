@@ -61,8 +61,8 @@ class AgentSdkLLMProvider:
     ) -> None:
         if not oauth_token and query_fn is None:
             raise ErroLLM(
-                "LLM_PROVIDER=agent_sdk exige CLAUDE_CODE_OAUTH_TOKEN no .env "
-                "(gere com `claude setup-token`; ver README)"
+                "falta configurar o acesso ao Claude: abra Configurações no ChatRT "
+                "(ou defina CLAUDE_CODE_OAUTH_TOKEN no .env)"
             )
         if os.environ.get("ANTHROPIC_API_KEY"):
             log.warning(

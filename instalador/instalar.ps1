@@ -14,7 +14,7 @@
 .PARAMETER Fonte      Pasta local com os arquivos da release (chatrt-*.zip, chatrt-corpus.dump,
                       SHA256SUMS.txt) no lugar do GitHub. Usada em testes e instalação offline.
 .PARAMETER Atualizar  Só atualiza o código e o site (mantém banco, modelo e credenciais).
-.PARAMETER Credencial 'assinatura' | 'api' | 'depois'. Sem isto, pergunta.
+.PARAMETER Credencial 'assinatura' | 'api' | 'depois'. Sem isto, a credencial é configurada depois, na tela Configurações.
 #>
 [CmdletBinding()]
 param(
@@ -121,14 +121,33 @@ if (Test-Path $webDir) { Remove-Item $webDir -Recurse -Force }
 Expand-Zip $zipWeb $webDir
 Write-Ok 'ok'
 
+function Copy-CacheNt {
+    # leitura já feita dos PDFs das NTs (vem no chatrt-app.zip): a primeira coleta não relê tudo.
+    # O nome é o hash do PDF + versão do parser: copiar por cima nunca troca um conteúdo por outro.
+    $origem = Join-Path $P.App 'cache\nt'
+    if (-not (Test-Path $origem)) { return }
+    $destino = Join-Path $P.Coletor 'data\cache\nt'
+    New-Item -ItemType Directory -Force $destino | Out-Null
+    Copy-Item (Join-Path $origem '*.json') $destino -Force
+}
+
 if ($Atualizar -and (Test-Path $P.Python)) {
+    Copy-CacheNt
     Write-Passo 'Dependências Python'
     & $P.Uv pip install --python $P.Python -e (Join-Path $P.App 'api') -e (Join-Path $P.App 'ingest') --quiet
     if ($LASTEXITCODE) { throw 'Falha ao atualizar as dependências Python.' }
     Import-EnvFile $P.Env | Out-Null
     Start-Postgres
     Push-Location (Join-Path $P.App 'api'); try { & $P.Python -m alembic upgrade head } finally { Pop-Location }
-    Write-Passo 'Atualizado'
+    if ($LASTEXITCODE) { throw 'alembic falhou.' }
+    # instalações antigas ganham os atalhos novos (ex.: "ChatRT - Atualizar")
+    if (-not $SemAtalhos) { & $chatrt atalhos -Raiz $Raiz }
+    $estado = Get-Content $P.Estado -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+    # [string]: no PowerShell 5.1 o Get-Content anexa propriedades (PSPath...) que o ConvertTo-Json grava
+    $versao = [string](Get-Content (Join-Path $P.App 'VERSAO') -ErrorAction SilentlyContinue | Select-Object -First 1)
+    @{ versao = $versao; instalado_em = $(if ($estado) { $estado.instalado_em } else { $null }); atualizado_em = (Get-Date).ToString('s') } |
+        ConvertTo-Json | Set-Content $P.Estado -Encoding UTF8
+    Write-Passo "Atualizado ($versao)"
     exit 0
 }
 
@@ -197,6 +216,7 @@ if ($envAtual.Contains('PG_SENHA')) {
 foreach ($d in $P.Run, $P.Logs, $P.Backups, $P.Modelo, $P.Coletor, (Join-Path $P.Coletor 'docs\relatorios')) {
     New-Item -ItemType Directory -Force $d | Out-Null
 }
+Copy-CacheNt
 $primeiraVez = -not (Test-Path (Join-Path $P.PgDados 'PG_VERSION'))
 if ($primeiraVez) {
     $pw = Join-Path $P.Runtime 'pg.pw'
@@ -267,9 +287,9 @@ Write-Passo 'Acesso ao Claude'
 $jaTem = $false
 $e = Read-EnvFile $P.Env
 if (($e.Contains('CLAUDE_CODE_OAUTH_TOKEN') -and $e['CLAUDE_CODE_OAUTH_TOKEN']) -or ($e.Contains('ANTHROPIC_API_KEY') -and $e['ANTHROPIC_API_KEY'])) { $jaTem = $true }
-if ($jaTem) { Write-Ok 'credencial já configurada (para trocar: chatrt.ps1 configurar)' } else {
-    & $chatrt configurar -Raiz $Raiz -Modo $Credencial -Segredo $Segredo
-}
+if ($jaTem) { Write-Ok 'credencial já configurada (para trocar: tela Configurações do ChatRT)' }
+elseif ($Credencial -and $Credencial -ne 'depois') { & $chatrt configurar -Raiz $Raiz -Modo $Credencial -Segredo $Segredo }
+else { Write-Ok 'configure na tela Configurações, que abre junto com o ChatRT' }
 
 # ---------------------------------------------------------------- atalhos
 if (-not $SemAtalhos) {
@@ -281,4 +301,4 @@ Write-Host ''
 Write-Host 'Instalação concluída.' -ForegroundColor Green
 Write-Host 'Abra o atalho "ChatRT" (área de trabalho ou menu Iniciar). Para parar: "ChatRT - Parar".'
 Stop-Postgres
-@{ versao = (Get-Content (Join-Path $P.App 'VERSAO') -ErrorAction SilentlyContinue | Select-Object -First 1); instalado_em = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content $P.Estado -Encoding UTF8
+@{ versao = [string](Get-Content (Join-Path $P.App 'VERSAO') -ErrorAction SilentlyContinue | Select-Object -First 1); instalado_em = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content $P.Estado -Encoding UTF8

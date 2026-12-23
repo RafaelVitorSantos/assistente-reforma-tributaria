@@ -126,6 +126,72 @@ describe("Chat", () => {
   });
 });
 
+describe("Chat com XML colado", () => {
+  const XML = `<?xml version="1.0"?><nfeProc><NFe><infNFe Id="NFe35"><emit><CNPJ>12345678000199</CNPJ></emit>${"<det/>".repeat(2000)}</infNFe></NFe></nfeProc>`;
+  const ID = "33333333-3333-4333-8333-333333333333";
+
+  it("manda o XML ao validador e o chat recebe só o id da análise", async () => {
+    let enviadoAoChat = "";
+    const fetchFalso = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/api/xml/analisar") {
+        const form = init?.body as FormData;
+        expect(await (form.get("arquivo") as Blob).text()).toBe(XML);
+        expect(form.get("data_referencia")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+        return Response.json({ id: ID, documento: { modelo: 55, itens: 3 }, contagem: { erro: 2, aviso: 1, info: 0 } });
+      }
+      if (url === "/api/chat") {
+        enviadoAoChat = JSON.parse(init?.body as string).mensagem;
+        return new Response(
+          sse(
+            ["inicio", { conversa_id: "44444444-4444-4444-4444-444444444444", mensagem_usuario_id: 1, data_referencia: "2026-12-21" }],
+            ["texto", { texto: "Há 2 rejeições." }],
+            ["fim", { mensagem_id: 2, citacoes_validas: 0, citacoes_invalidas: 0, uso: {} }],
+          ),
+        );
+      }
+      throw new Error(`url inesperada ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchFalso);
+    const user = userEvent.setup();
+    render(<Chat />);
+
+    const campo = screen.getByLabelText("Sua pergunta");
+    await user.click(campo);
+    await user.paste(XML);
+
+    expect(await screen.findByText("Há 2 rejeições.")).toBeInTheDocument();
+    expect(campo).toHaveValue(""); // o XML não entrou no campo
+    expect(enviadoAoChat).toContain(`análise de XML ${ID}`);
+    expect(enviadoAoChat).not.toContain("12345678000199");
+    // o balão mostra o resumo, sem o UUID
+    const balao = screen.getByText(/XML de NF-e anexado \(3 itens\): 2 rejeições, 1 atenção, 0 informações/, { selector: "p" });
+    expect(balao).not.toHaveTextContent(ID);
+  });
+
+  it("mostra o motivo quando o validador recusa o XML", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ detail: "o XML não é NF-e (55) nem NFC-e (65)" }, { status: 422 })),
+    );
+    const user = userEvent.setup();
+    render(<Chat />);
+    await user.click(screen.getByLabelText("Sua pergunta"));
+    await user.paste(XML);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Não foi possível analisar o XML: o XML não é NF-e (55) nem NFC-e (65).");
+  });
+
+  it("texto comum colado continua indo para o campo", async () => {
+    vi.stubGlobal("fetch", vi.fn());
+    const user = userEvent.setup();
+    render(<Chat />);
+    const campo = screen.getByLabelText("Sua pergunta");
+    await user.click(campo);
+    await user.paste("O que é o grupo <gIBSCBS>?");
+    expect(campo).toHaveValue("O que é o grupo <gIBSCBS>?");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
+
 describe("Resposta", () => {
   it("renderiza tabela Markdown e não interpreta HTML do modelo", () => {
     render(

@@ -103,6 +103,25 @@ def test_pedido_manual_pega_um_por_vez_e_conclui(banco: Engine) -> None:
         assert c.execute(text("SELECT status FROM coleta_pedido")).scalar_one() == "falha"
 
 
+def test_pedido_feito_durante_o_ciclo_e_atendido_por_ele(banco: Engine) -> None:
+    inicio = coletor._agora_no_banco(banco)
+    with banco.begin() as c:  # pedido de antes do ciclo: não é deste ciclo, continua na fila
+        c.execute(
+            text("INSERT INTO coleta_pedido (pedido_em) VALUES (:t - interval '1 minute')"),
+            {"t": inicio},
+        )
+    assert coletor.atender_pedidos_do_ciclo(banco, inicio, [ResultadoPasso("leis", "sucesso")]) == 0
+    with banco.begin() as c:
+        c.execute(text("TRUNCATE coleta_pedido RESTART IDENTITY"))
+        c.execute(text("INSERT INTO coleta_pedido DEFAULT VALUES"))  # pedido no meio do ciclo
+    feitos = [ResultadoPasso("leis", "sem_novidade"), ResultadoPasso("nts", "sucesso")]
+    assert coletor.atender_pedidos_do_ciclo(banco, inicio, feitos) == 1
+    with banco.connect() as c:
+        status, iniciado = c.execute(text("SELECT status, iniciado_em FROM coleta_pedido")).one()
+    assert (status, iniciado) == ("concluido", inicio)
+    assert coletor.pedido_pendente(banco) is None  # nada sobra para um segundo ciclo
+
+
 def test_curadoria_de_nt_so_das_recentes(monkeypatch: pytest.MonkeyPatch) -> None:
     from datetime import date
 
@@ -119,8 +138,21 @@ def test_curadoria_de_nt_so_das_recentes(monkeypatch: pytest.MonkeyPatch) -> Non
     import chatrt_ingest.__main__ as cli
 
     monkeypatch.setattr(cli, "cmd_ingerir_nt", lambda _args: None)
+    # sem banco: nenhuma curadoria automática registrada, e a NT nova não consegue ser curada
+    monkeypatch.setattr(cli, "_engine", lambda: None)
+    monkeypatch.setattr(cli, "todas_fontes_nt", lambda _e: dict(cli.FONTES_NT))
+    monkeypatch.setattr(coletor.curadoria, "fora_do_escopo", lambda _e: set())
+    curadas: list[str] = []
+
+    def curar(_e: object, _p: object, _i: object, numero: str) -> str:
+        curadas.append(numero)
+        return f"NT {numero} pendente"
+
+    monkeypatch.setattr(coletor, "_curar_nt", curar)
     pendentes = coletor._passo_nts("manual")
-    assert len(pendentes) == 1 and "NT 2026.099" in pendentes[0]
+    # só a NT nova, recente e em vigor passa pela curadoria (as antigas, as configuradas e as fora
+    # do escopo não)
+    assert curadas == ["2026.099"] and pendentes == ["NT 2026.099 pendente"]
 
 
 def test_corpus_inicial_na_ordem_certa_e_sem_embeddings(monkeypatch: pytest.MonkeyPatch) -> None:

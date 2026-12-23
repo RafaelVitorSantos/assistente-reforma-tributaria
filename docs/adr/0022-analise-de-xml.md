@@ -46,6 +46,15 @@
 6. **Limites registrados no resultado e na tela:** exceções que dependem de fatos fora do XML (ZFM e
    ALC na UB56-10, documento referenciado de antes de 2027, combustíveis da tabela ANP) não são
    avaliadas; o Imposto Seletivo e as demais regras da NT não são verificados.
+6a. **Alíquota sem valor na NT (21/12/2026):** a UB56-10 fixa a CBS só para 2025 e 2026, e a UB18-10
+   e a UB37-10 fixam o IBS só até 2028; depois, a NT diz "alíquota de referência a ser publicada".
+   A regra não confere esses anos, e o resultado registra em `limites`, para o documento, qual
+   alíquota não foi conferida e por quê (`limites_do_documento`), em vez de ficar em silêncio.
+   Quando a alíquota de referência for publicada, ela entra nas tabelas de `regras.py`, com a fonte.
+6b. **De quando são os dados (21/12/2026):** o resultado traz `atualizacao`: o pacote do XSD e a
+   data dele, a última coleta bem-sucedida das NTs, das tabelas e dos avisos (vale a mais antiga
+   das três) e a curadoria pendente. Mais de 2 dias sem coleta, ou nenhuma, marca
+   `coleta_atrasada`: a tela mostra um alerta e o chat avisa no começo da resposta.
 7. **Persistência** (`analise_xml`, migração 0012): só o resultado estruturado, nunca o XML.
    Expira em 7 dias. `POST /xml/analisar` (upload) devolve o resultado com o `id`;
    `GET /xml/analises/{id}` o recarrega.

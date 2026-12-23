@@ -13,6 +13,7 @@ import { avisarConversasAtualizadas, EVENTO_CONVERSA_RENOMEADA } from "@/compone
 import { chaveDaMeta, enviarPergunta, type EventoChat, type MetaCitacao } from "@/lib/chat";
 import type { RefCitacao } from "@/lib/citacoes";
 import { hojeBrasilia } from "@/lib/formatos";
+import { MAX_BYTES_XML, perguntaDaAnalise } from "@/lib/xml-no-chat";
 
 type Ferramenta = { nome: string; entrada: Record<string, unknown> | null; concluida: boolean; erro: boolean };
 
@@ -95,6 +96,8 @@ export function Chat() {
   const [pergunta, setPergunta] = useState("");
   const [fonteAberta, setFonteAberta] = useState<(RefCitacao & { data: string }) | null>(null);
   const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [analisandoXml, setAnalisandoXml] = useState(false);
+  const [aviso, setAviso] = useState<string | null>(null);
   const controle = useRef<AbortController | null>(null);
   const gerando = mensagens.at(-1)?.estado === "gerando";
 
@@ -156,6 +159,7 @@ export function Chat() {
       if (!mensagem || gerando) return;
       const agora = Date.now();
       setPergunta("");
+      setAviso(null);
       if (!conversaId) setTitulo(tituloDe(mensagem));
       // regenerar: o último par pergunta/resposta sai da tela (a API também o substitui)
       const substitui = regenerar && conversaId !== null;
@@ -192,6 +196,41 @@ export function Chat() {
       }
     },
     [atualizarUltima, conversaId, dataReferencia, gerando, pathname, router],
+  );
+
+  /** XML colado ou anexado: o validador analisa (sem LLM) e o chat explica pelo id da análise. */
+  const anexarXml = useCallback(
+    async (xml: Blob) => {
+      if (gerando || analisandoXml) return;
+      setAviso(null);
+      if (xml.size > MAX_BYTES_XML) {
+        setAviso("O XML passa do limite de 5 MB.");
+        return;
+      }
+      setAnalisandoXml(true);
+      let pergunta: string;
+      try {
+        const form = new FormData();
+        form.append("arquivo", xml, xml instanceof File ? xml.name : "colado.xml");
+        form.append("data_referencia", dataReferencia);
+        const r = await fetch("/api/xml/analisar", { method: "POST", body: form });
+        const corpo = (await r.json().catch(() => null)) as
+          | (Parameters<typeof perguntaDaAnalise>[0] & { detail?: unknown })
+          | null;
+        if (!r.ok || !corpo?.id) {
+          const motivo = typeof corpo?.detail === "string" ? corpo.detail : `HTTP ${r.status}`;
+          throw new Error(motivo);
+        }
+        pergunta = perguntaDaAnalise(corpo);
+      } catch (e) {
+        setAviso(`Não foi possível analisar o XML: ${e instanceof Error ? e.message : "falha de rede"}.`);
+        return;
+      } finally {
+        setAnalisandoXml(false);
+      }
+      await enviar(pergunta);
+    },
+    [analisandoXml, dataReferencia, enviar, gerando],
   );
 
   // "Explicar com IA" (página /xml): abre o chat já com a pergunta e a data da análise
@@ -231,12 +270,18 @@ export function Chat() {
     <Composer
       valor={pergunta}
       aoMudar={setPergunta}
-      aoEnviar={() => void enviar(pergunta)}
+      aoEnviar={() => {
+        if (!analisandoXml) void enviar(pergunta);
+      }}
       aoParar={() => controle.current?.abort()}
       gerando={gerando}
       dataReferencia={dataReferencia}
       aoMudarData={setDataReferencia}
       autoFoco={mensagens.length === 0}
+      aoAnexarXml={(xml) => void anexarXml(xml)}
+      analisandoXml={analisandoXml}
+      aviso={aviso}
+      aoAvisar={setAviso}
     />
   );
   const vazio = mensagens.length === 0;

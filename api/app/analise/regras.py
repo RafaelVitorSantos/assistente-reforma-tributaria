@@ -167,6 +167,9 @@ def ub14_10(doc: Documento, t: Tabelas) -> list[Achado]:
 # ---------------------------------------------------------------- alíquotas
 
 
+# Anos em que a NT fixa a alíquota. Depois deles a NT diz "alíquota de referência a ser publicada":
+# a regra não confere o valor e o resultado registra isso (`limites_do_documento`). Quando a
+# alíquota de referência sair, ela entra aqui, com o ano e a fonte.
 _ALIQUOTAS_UF = {
     2025: Decimal("0.1"),
     2026: Decimal("0.1"),
@@ -479,7 +482,7 @@ def aplicar(doc: Documento, t: Tabelas) -> list[Achado]:
     return achados
 
 
-__all__ = ["CODIGOS", "REGRAS", "Achado", "No", "Tabelas", "aplicar"]
+__all__ = ["CODIGOS", "REGRAS", "Achado", "No", "Tabelas", "aplicar", "limites_do_documento"]
 
 
 LIMITES = [
@@ -490,6 +493,30 @@ LIMITES = [
     "Cobertura: 30 das regras da NT 2025.002 (grupo IBSCBS dos itens e totais do IBS/CBS). As "
     "demais regras da NT, o Imposto Seletivo e a assinatura digital não são verificados.",
 ]
+
+
+_ALIQUOTAS_POR_REGRA = (
+    ("UB56-10", "da CBS (pCBS)", _ALIQUOTAS_CBS),
+    ("UB18-10", "do IBS da UF (pIBSUF)", _ALIQUOTAS_UF),
+    ("UB37-10", "do IBS do município (pIBSMun)", _ALIQUOTAS_MUN),
+)
+
+
+def limites_do_documento(doc: Documento) -> list[str]:
+    """Alíquotas não conferidas neste documento: a NT ainda não fixa o valor do ano dele.
+
+    Sem isso a regra fica em silêncio e o documento parece aprovado na alíquota.
+    """
+    ano = _ano(doc)
+    if ano is None or doc.finalidade == 4 or not doc.itens_com_ibscbs():
+        return []
+    return [
+        f"A alíquota {rotulo} não foi conferida ({codigo}): a NT fixa o valor só para documentos "
+        f"emitidos de {min(tabela)} a {max(tabela)}, e a alíquota de referência de {ano} ainda "
+        f"será publicada."
+        for codigo, rotulo, tabela in _ALIQUOTAS_POR_REGRA
+        if ano > max(tabela)
+    ]
 
 
 def recalculo(doc: Documento) -> dict[str, Any]:

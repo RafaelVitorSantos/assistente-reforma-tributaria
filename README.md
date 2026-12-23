@@ -38,10 +38,18 @@ irm https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/
 
 Ou baixe e dê dois cliques em `Instalar-ChatRT.exe` (ou `Instalar-ChatRT.bat`), da mesma página de [releases](https://github.com/RafaelVitorSantos/assistente-reforma-tributaria/releases/latest).
 
+**Atualizar** para uma versão nova: botão **Atualizar ChatRT** na tela **Configurações**, atalho **ChatRT - Atualizar**
+no menu Iniciar, ou `Atualizar-ChatRT.exe` da página de releases. Baixa só o código e o site (~10 MB, um ou dois minutos); banco, modelo de busca, conversas e
+credencial continuam como estão.
+
 O instalador baixa (~1 GB, com conferência de SHA-256) e configura Python, Node, PostgreSQL com
-pgvector, o modelo de busca e o corpus, pergunta como acessar o Claude (assinatura ou chave de API) e
-cria os atalhos **ChatRT** e **ChatRT - Parar**. Depois é só abrir o atalho. Requisitos: Windows 10 ou
+pgvector, o modelo de busca e o corpus, e cria os atalhos **ChatRT**, **ChatRT - Parar** e **ChatRT - Atualizar**. Depois é só abrir o atalho. Requisitos: Windows 10 ou
 11 de 64 bits, 6 GB livres em disco, 4 GB de RAM (8 GB recomendado).
+
+**Configurações** (menu lateral do ChatRT): na primeira vez, o ChatRT abre direto nela. Ali você conecta o
+Claude, pela assinatura Pro/Max (o botão abre o login e mostra o token para colar) ou por uma chave de API. A
+credencial é testada antes de ser salva e vale na hora, sem reiniciar. A tela também define o horário da
+coleta diária, mostra a versão e atualiza o ChatRT.
 
 Se 8000, 3001 ou 54333 já estiverem em uso (por exemplo, pelo Docker), o instalador escolhe portas
 livres sozinho. Para instalar sem perguntas (credencial já em mãos), baixe o `instalar.ps1` da
@@ -60,8 +68,8 @@ Face; para usar outro, defina `EMBEDDING_ONNX_REPO`. Quem prefere o modelo compl
 | `abrir` | liga tudo e abre o navegador (é o atalho "ChatRT") |
 | `parar` | desliga tudo, faz backup diário e libera a memória |
 | `status` | o que está no ar e quanta memória usa |
-| `configurar` | troca a credencial do Claude (assinatura ↔ chave de API) |
-| `atualizar` | atualiza código e site; banco, conversas e credencial ficam |
+| `configurar` | troca a credencial do Claude pelo terminal (o mesmo da tela Configurações) |
+| `atualizar` | baixa a versão mais nova (~10 MB) e troca código e site; banco, modelo, conversas e credencial ficam (é o atalho "ChatRT - Atualizar") |
 | `coletar` | roda a coleta das fontes oficiais agora |
 | `backup` · `desinstalar` | cópia do banco · remove tudo |
 

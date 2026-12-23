@@ -22,9 +22,49 @@ export type LinhaLog = {
 export type Ingestao = {
   agenda: { hora_brasilia: number; proxima: string };
   pedido: { id: number; status: string; pedido_em: string } | null;
+  /** Algum passo do coletor rodando agora (agendado ou manual). */
+  coleta_em_andamento?: boolean;
   curadoria_pendente: { passo: string; desde: string; itens: string[] }[];
+  /** Itens resolvidos sozinhos: duas leituras do Claude + conferência no texto oficial (ADR 0026). */
+  curadoria_automatica?: ItemCuradoria[];
   log: LinhaLog[];
 };
+
+export type ItemCuradoria = {
+  id: number;
+  tipo: "nt" | "aviso";
+  chave: string;
+  criada_em: string;
+  veredito: "aceita" | "incerta" | "fora_do_escopo";
+  motivo: string | null;
+  aplicado: {
+    crts?: number[];
+    incerta?: boolean;
+    efeitos?: { nt: string; versao: string; efeito: string; de: string | null; para: string | null }[];
+  };
+  desfeita_em: string | null;
+};
+
+const VEREDITO: Record<ItemCuradoria["veredito"], { rotulo: string; variante: "secondary" | "outline" | "destructive" }> = {
+  aceita: { rotulo: "aceita", variante: "secondary" },
+  incerta: { rotulo: "incerta (atenção)", variante: "outline" },
+  fora_do_escopo: { rotulo: "fora do escopo", variante: "outline" },
+};
+
+/** O que a curadoria automática aplicou, numa linha. */
+export function resumoCuradoria(c: ItemCuradoria): string {
+  if (c.tipo === "nt") {
+    if (c.veredito === "fora_do_escopo") return `NT ${c.chave}: não trata da reforma na NF-e/NFC-e; não ingerida`;
+    const crts = c.aplicado.crts?.length === 4 ? "todos os CRTs" : `CRT ${c.aplicado.crts?.join(", ")}`;
+    return `NT ${c.chave}: ingerida para ${crts}${c.aplicado.incerta ? ", regras em atenção" : ""}`;
+  }
+  const efeitos = c.aplicado.efeitos ?? [];
+  if (efeitos.length === 0) return `Aviso ${c.chave}: sem efeito em NTs da NF-e/NFC-e`;
+  const partes = efeitos.map((e) =>
+    e.efeito === "adia" ? `${e.nt} v${e.versao} adiada para ${e.para}` : `${e.nt} v${e.versao} em atenção`,
+  );
+  return `Aviso ${c.chave}: ${partes.join("; ")}`;
+}
 
 const STATUS: Record<LinhaLog["status"], { rotulo: string; variante: "secondary" | "outline" | "destructive" }> = {
   sucesso: { rotulo: "novidade ingerida", variante: "secondary" },
@@ -95,7 +135,37 @@ export function PainelIngestao() {
     };
   }, [carregar]);
 
-  const emAberto = dados?.pedido && ["pendente", "em_andamento"].includes(dados.pedido.status);
+  const pedidoAberto = !!dados?.pedido && ["pendente", "em_andamento"].includes(dados.pedido.status);
+  const rodando = !!dados?.coleta_em_andamento;
+  const emAberto = pedidoAberto || rodando;
+  // pedido pendente com coleta rodando: a coleta atual o atende (o coletor não roda um segundo ciclo)
+  const situacao = rodando
+    ? dados?.pedido?.status === "pendente"
+      ? "Coleta em andamento; seu pedido será atendido por ela…"
+      : "Coleta em andamento…"
+    : dados?.pedido?.status === "pendente"
+      ? "Coleta pedida, aguardando o coletor…"
+      : "Coleta em andamento…";
+
+  const [desfazendo, setDesfazendo] = useState<number | null>(null);
+
+  async function desfazer(c: ItemCuradoria) {
+    if (!window.confirm(`Desfazer "${resumoCuradoria(c)}"? O item volta para a curadoria manual.`)) return;
+    setDesfazendo(c.id);
+    setErro(null);
+    try {
+      const r = await fetch(`/api/admin/curadoria/${c.id}/desfazer`, { method: "POST" });
+      if (!r.ok) {
+        const corpo = (await r.json().catch(() => null)) as { detail?: string } | null;
+        throw new Error(corpo?.detail ?? `HTTP ${r.status}`);
+      }
+      await carregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "falha de rede");
+    } finally {
+      setDesfazendo(null);
+    }
+  }
 
   async function pedir() {
     setPedindo(true);
@@ -133,7 +203,7 @@ export function PainelIngestao() {
           {emAberto && (
             <span role="status" className="flex items-center gap-1 text-sm text-muted-foreground">
               <LoaderCircle className="size-4 animate-spin" aria-hidden />
-              {dados?.pedido?.status === "pendente" ? "Coleta pedida, aguardando o coletor…" : "Coleta em andamento…"}
+              {situacao}
             </span>
           )}
           <Button onClick={() => void pedir()} disabled={pedindo || !!emAberto}>
@@ -163,6 +233,38 @@ export function PainelIngestao() {
                 </li>
               )),
             )}
+          </ul>
+        </section>
+      )}
+
+      {dados?.curadoria_automatica && dados.curadoria_automatica.length > 0 && (
+        <section aria-label="Resolvido automaticamente" className="rounded-lg border p-4">
+          <h2 className="mb-1 font-medium">Resolvido automaticamente</h2>
+          <p className="mb-2 text-xs text-muted-foreground">
+            NTs e avisos novos lidos duas vezes pelo Claude, de forma independente. Aceito quando as duas leituras
+            concordam e cada data e versão está no texto oficial; senão, as regras afetadas ficam em atenção.
+          </p>
+          <ul className="flex flex-col gap-2 text-sm">
+            {dados.curadoria_automatica.map((c) => (
+              <li key={c.id} className="flex flex-wrap items-center gap-2">
+                <Badge variant={VEREDITO[c.veredito].variante}>{VEREDITO[c.veredito].rotulo}</Badge>
+                <span className={c.desfeita_em ? "text-muted-foreground line-through" : ""}>{resumoCuradoria(c)}</span>
+                <span className="text-xs text-muted-foreground">{hora(c.criada_em)}</span>
+                {c.motivo && <span className="w-full pl-1 text-xs text-muted-foreground">{c.motivo}</span>}
+                {c.desfeita_em ? (
+                  <span className="text-xs text-muted-foreground">desfeito em {hora(c.desfeita_em)}</span>
+                ) : (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={desfazendo === c.id}
+                    onClick={() => void desfazer(c)}
+                  >
+                    Desfazer
+                  </Button>
+                )}
+              </li>
+            ))}
           </ul>
         </section>
       )}

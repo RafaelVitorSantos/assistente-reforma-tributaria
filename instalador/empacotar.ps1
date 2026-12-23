@@ -48,6 +48,14 @@ foreach ($a in $arquivos) {
     New-Item -ItemType Directory -Force (Split-Path $d) | Out-Null
     Copy-Item $a $d
 }
+# cache da leitura dos PDFs das NTs (chave: hash do PDF + versão do parser): sem ele, a primeira
+# coleta de uma instalação nova relê todas as versões de todas as NTs, o que leva muito tempo
+$cacheNt = Join-Path $repo 'data\cache\nt'
+if (Test-Path $cacheNt) {
+    New-Item -ItemType Directory -Force (Join-Path $stage 'cache\nt') | Out-Null
+    Copy-Item (Join-Path $cacheNt '*.json') (Join-Path $stage 'cache\nt')
+    Write-Host "    cache das NTs: $((Get-ChildItem $cacheNt -Filter *.json).Count) arquivos"
+} else { Write-Warning 'data\cache\nt não existe: a primeira coleta das instalações vai reler todos os PDFs das NTs' }
 $versao = if ($Versao) { $Versao } else { (git describe --tags --always --dirty 2>$null) }
 Set-Content (Join-Path $stage 'VERSAO') $versao
 # Windows PowerShell 5.1 lê .ps1 sem BOM como ANSI e estraga os acentos: grava os scripts com BOM
@@ -127,7 +135,10 @@ if (Test-Path $csc) {
     Write-Passo 'Instalar-ChatRT.exe'
     & $csc /nologo /target:exe /optimize /codepage:65001 "/out:$(Join-Path $dist 'Instalar-ChatRT.exe')" (Join-Path $PSScriptRoot 'exe\Instalador.cs')
     if ($LASTEXITCODE) { throw 'csc falhou' }
-} else { Write-Warning 'csc.exe não encontrado: Instalar-ChatRT.exe não foi gerado' }
+    Write-Passo 'Atualizar-ChatRT.exe'
+    & $csc /nologo /target:exe /optimize /codepage:65001 /define:ATUALIZADOR "/out:$(Join-Path $dist 'Atualizar-ChatRT.exe')" (Join-Path $PSScriptRoot 'exe\Instalador.cs')
+    if ($LASTEXITCODE) { throw 'csc falhou (atualizador)' }
+} else { Write-Warning 'csc.exe não encontrado: Instalar-ChatRT.exe e Atualizar-ChatRT.exe não foram gerados' }
 Write-Passo 'SHA256SUMS.txt'
 $linhas = Get-ChildItem $dist -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' } |
     ForEach-Object { '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }

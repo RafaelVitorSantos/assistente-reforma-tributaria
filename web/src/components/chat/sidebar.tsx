@@ -8,6 +8,7 @@ import {
   PanelLeftClose,
   Pencil,
   RefreshCw,
+  Settings,
   Scale,
   Search,
   SquarePen,
@@ -256,6 +257,9 @@ export function Sidebar({ aberta, recolhida, aoFechar, aoRecolher }: Props) {
           </Link>
           <Link href="/admin/ingestao" onClick={aoFechar} className={atalho}>
             <RefreshCw className="size-4 text-muted-foreground" aria-hidden /> Ingestão
+          </Link>
+          <Link href="/configuracoes" onClick={aoFechar} className={atalho}>
+            <Settings className="size-4 text-muted-foreground" aria-hidden /> Configurações
           </Link>
         </nav>
 

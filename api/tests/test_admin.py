@@ -60,6 +60,19 @@ def test_pedido_manual_um_por_vez(cliente: TestClient) -> None:
 
 
 @pytest.mark.integracao
+def test_coleta_em_andamento(cliente: TestClient, banco_migrado: Engine) -> None:
+    assert cliente.get("/admin/ingestao").json()["coleta_em_andamento"] is False
+    with banco_migrado.begin() as c:
+        c.execute(
+            text("INSERT INTO ingestao_log (origem, fonte) VALUES ('agendada', 'coletor:nts')")
+        )
+    assert cliente.get("/admin/ingestao").json()["coleta_em_andamento"] is True
+    with banco_migrado.begin() as c:  # linha sem fim de um coletor que morreu ontem: não conta
+        c.execute(text("UPDATE ingestao_log SET iniciado_em = now() - interval '1 day'"))
+    assert cliente.get("/admin/ingestao").json()["coleta_em_andamento"] is False
+
+
+@pytest.mark.integracao
 def test_token_de_administracao(cliente: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("ADMIN_TOKEN", "segredo-de-teste")
     get_settings.cache_clear()
