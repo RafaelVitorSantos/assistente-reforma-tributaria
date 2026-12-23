@@ -11,6 +11,7 @@ from app import health
 from app.admin.configuracao import router as configuracao_router
 from app.admin.rotas import router as admin_router
 from app.analise.rotas import router as xml_router
+from app.aprovacoes.rotas import router as aprovacoes_router
 from app.chat.orquestrador import ServicoChat, carregar_system
 from app.chat.rotas import router as chat_router
 from app.config import get_settings
@@ -81,3 +82,4 @@ app.include_router(xml_router)
 app.include_router(admin_router)
 app.include_router(configuracao_router)
 app.include_router(fontes_router)
+app.include_router(aprovacoes_router)

@@ -43,3 +43,26 @@ def test_formatter_mascara_args_e_traceback() -> None:
     assert "12345678000195" not in saida
     assert "98765432100" not in saida
     assert "[CNPJ]" in saida and "[CPF]" in saida
+
+
+@pytest.mark.parametrize(
+    ("entrada", "esperado"),
+    [
+        ("<xNome>Empresa Ficticia Ltda</xNome>", "<xNome>[NOME]</xNome>"),
+        ("<nfe:xFant>Loja Exemplo</nfe:xFant>", "<nfe:xFant>[NOME]</nfe:xFant>"),
+        ('{"nome": "Maria Exemplo", "id": 3}', '{"nome": "[NOME]", "id": 3}'),
+        ('{"analista": "Fulano de Tal"}', '{"analista": "[NOME]"}'),
+        ("cliente=Joao_Exemplo pedido=7", "cliente=[NOME] pedido=7"),
+        ('razao_social="ACME Teste SA" uf=SP', "razao_social=[NOME] uf=SP"),
+    ],
+)
+def test_mascara_nomes_em_tags_e_campos(entrada: str, esperado: str) -> None:
+    assert mascarar(entrada) == esperado
+
+
+def test_nome_no_traceback_tambem_sai_mascarado() -> None:
+    fmt = FormatterMascarado("%(message)s")
+    record = logging.LogRecord(
+        "t", logging.ERROR, __file__, 1, "falha em %s", ("<xNome>Pessoa Ficticia</xNome>",), None
+    )
+    assert "Pessoa Ficticia" not in fmt.format(record)

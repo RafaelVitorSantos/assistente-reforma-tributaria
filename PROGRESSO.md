@@ -112,7 +112,7 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 ## Etapas
 
 - [x] 1. Base de NTs com versão, vigência, ambiente e link — **feita** (ver "Registro das etapas")
-- [ ] 2. Ferramentas em código
+- [x] 2. Ferramentas em código — **feita**
 - [ ] 3. Modo Suporte
 - [ ] 4. Modo Desenvolvimento
 - [ ] 5. Ligação entre os modos
@@ -142,6 +142,40 @@ Feito:
 
 Resultado: API 189 passaram / 1 pulado; ingestão 170; web 45; ruff, format e mypy limpos.
 
+### Etapa 2 — Ferramentas em código (feita)
+
+Já existiam e foram mantidos: leitor de XML seguro (sem DTD, entidades nem rede), XSD do pacote
+PL_010h, 30 regras da NT 2025.002, consulta às tabelas CST/cClassTrib/cCredPres.
+
+Feito:
+- **Alíquotas fora do código.** Migration `0017`: tabela `aliquota_tributo` (tributo, ambiente,
+  período de emissão, alíquota `numeric`, fonte = NT + versão + regra + lei citada, status
+  `aguardando_aprovacao` → `aprovada`/`rejeitada`/`substituida`, analista e data da decisão). Uma
+  restrição impede duas aprovadas cobrindo o mesmo dia. O validador (`regras.py`) e a calculadora
+  só usam linhas `aprovada`. As constantes `_ALIQUOTAS_*` foram removidas.
+- **Ambiente no validador.** O leitor lê `ide/tpAmb`; em homologação o validador aceita também o
+  valor que a tabela registra para homologação (exceção 3 das UB18-10/UB37-10).
+- **Calculadora** `api/app/calculo/tributos.py`, em `Decimal`: alíquota efetiva (UB28/47/66-10),
+  valores do IBS UF, IBS município e CBS (UB35/54/67-10, com redução de base, diferimento e
+  devolução), vIBS (UB54a-10), tributação regular = zero (exceção 1). Cada passo cita a regra.
+  Sem alíquota aprovada para a data, não calcula e diz por quê. Ferramenta `calcular_tributos`.
+- **Explicar rejeição** `api/app/suporte/rejeicao.py`: do cStat (ou da mensagem colada, ou do
+  código da regra) às regras que o geram, com texto, campo do leiaute (tipo, tamanho, ocorrência),
+  NT, versão e situação por CRT × modelo. cStat que não está nas NTs da base → aviso para
+  encaminhar a uma pessoa. Ferramenta `explicar_rejeicao`. Conferido no corpus: 4.740 das 4.752
+  regras têm cStat.
+- **Aprovação** `api/app/aprovacoes/rotas.py`: `GET /aprovacoes`, `GET/POST /aliquotas`,
+  `POST /aprovacoes/aliquota/{id}` (aprovar/rejeitar, com nome do analista; exige `x-admin-token`
+  quando `ADMIN_TOKEN` está definido). Aprovar uma linha que cobre só parte de outra aprovada é
+  recusado (409) em vez de deixar um buraco no período.
+- **Logs:** além de CPF, CNPJ e chave de acesso, nomes em `<xNome>`, `<xFant>`, `<xContato>` e em
+  campos nomeados (`"nome"`, `cliente=`, `razao_social=`, `analista`…) saem como `[NOME]`.
+- Testes novos: `test_calculo_tributos.py` (13), `test_rejeicao_e_calculo_na_base.py` (6),
+  `test_aprovacoes.py` (4), nomes nos logs (7), XXE com entidade externa (2), homologação no
+  validador (1).
+
+Resultado: API 220 passaram / 1 pulado; ingestão 170; web 45; ruff, format e mypy limpos.
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
@@ -150,9 +184,37 @@ Resultado: API 189 passaram / 1 pulado; ingestão 170; web 45; ruff, format e my
    múltiplas viram `incerta` em vez de uma data escolhida por mim.
 3. Etapa 1: a "versão que vale na data" é a última publicada até a data. Uma versão publicada
    depois da data de referência aparece só como `versao_mais_recente`.
+4. Etapa 2: as 5 alíquotas de produção que já estavam no código entraram `aprovada` (o validador
+   já as aplicava; tirar a aprovação pararia a conferência). Estão na lista do analista para
+   reconfirmar. As 2 de homologação, novas, entraram `aguardando_aprovacao`.
+5. Etapa 2: arredondamento meia unidade para cima, 2 casas nos valores e 4 na alíquota efetiva,
+   igual ao validador anterior. A NT dá a tolerância de 0,01, não o modo.
+6. Etapa 2: na calculadora, valores entram como texto decimal ("1000.00"), nunca como número
+   JSON, para não passar por ponto flutuante.
 
 ## Pendências
 
 ### Para você
 
+- Definir `ADMIN_TOKEN` se mais de uma pessoa acessar o ChatRT: sem ele, qualquer um aprova
+  alíquotas. Atenção: o proxy do Next injeta o token em toda chamada `admin/*` vinda do navegador
+  (risco S2 do diagnóstico); as rotas novas de aprovação **não** passam por essa injeção, então
+  hoje só são chamáveis com o token direto na API.
+
 ### Para o analista fiscal
+
+- **Reconfirmar as 5 alíquotas de produção** da carga inicial (`aliquota_tributo`, versão 1):
+  IBS UF 0,1% (2025–2026) e 0,05% (2027–2028); IBS município 0% (2025–2026) e 0,05% (2027–2028);
+  CBS 0,9% (2025–2026). Fonte: NT 2025.002 v1.61, regras UB18-10, UB37-10, UB56-10.
+- **Aprovar ou rejeitar as 2 de homologação** (IBS UF e município 0,05% em 2026, exceção 3).
+- **CBS em homologação em 2026:** a exceção 6 da UB56-10 diz "aceitar também a alíquota da CBS de
+  2027", mas a base não tem a alíquota da CBS de 2027. Não cadastrei nada.
+- **CBS a partir de 2027 e IBS a partir de 2029:** sem alíquota na base. Enquanto não houver linha
+  aprovada, o validador não confere e a calculadora não calcula (e dizem isso).
+- **Modo de arredondamento** do valor (2 casas) e da alíquota efetiva (4 casas): a NT só dá a
+  tolerância de 0,01. Hoje: meia unidade para cima.
+- **Tabela geral de cStat do MOC** (rejeições de schema e outras que não estão nas regras das NTs):
+  não está na base; o ChatRT encaminha esses casos a uma pessoa.
+- **vRedBCIBS / vRedBCCBS:** as fórmulas da v1.61 têm redução de base, mas o leiaute dessas tags
+  não está na base (`nt_campo` não tem o XPath). A calculadora aceita o valor; o validador de XML
+  ainda não o lê.

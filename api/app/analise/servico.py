@@ -112,6 +112,7 @@ def _resumo(doc: Documento) -> dict[str, Any]:
         "uf": doc.uf,
         "data_emissao": doc.data_emissao.isoformat() if doc.data_emissao else None,
         "finalidade": doc.finalidade,
+        "ambiente": doc.ambiente,
         "emitente": doc.emitente,
         "destinatario": doc.destinatario,
         "itens": len(doc.itens),
@@ -119,8 +120,30 @@ def _resumo(doc: Documento) -> dict[str, Any]:
     }
 
 
+_SQL_ALIQUOTAS = """
+    SELECT tributo, ambiente, vigencia_inicio, vigencia_fim, aliquota, fonte_identificador,
+           fonte_versao, fonte_dispositivo
+    FROM aliquota_tributo WHERE status = 'aprovada'
+"""
+
+
+async def carregar_aliquotas(s: AsyncSession) -> list[r.Aliquota]:
+    """Só linhas aprovadas por analista: as que aguardam aprovação não valem (migration 0017)."""
+    return [
+        r.Aliquota(
+            a.tributo,
+            a.ambiente,
+            a.vigencia_inicio,
+            a.vigencia_fim,
+            a.aliquota,
+            f"{a.fonte_identificador} v{a.fonte_versao}, {a.fonte_dispositivo}",
+        )
+        for a in await s.execute(text(_SQL_ALIQUOTAS))
+    ]
+
+
 async def _tabelas(s: AsyncSession, data: date) -> r.Tabelas:
-    t = r.Tabelas()
+    t = r.Tabelas(aliquotas=await carregar_aliquotas(s))
     for linha in await s.execute(text(_SQL_TABELAS), {"data": data}):
         destino = t.cst if linha.tabela == "cst" else t.cclasstrib
         destino[linha.codigo] = dict(linha.atributos or {})
@@ -197,7 +220,7 @@ async def analisar(
         "regras_avaliadas": list(r.CODIGOS),
         "regras_que_nao_se_aplicam": nao_se_aplicam,
         "recalculo": r.recalculo(doc),
-        "limites": [*r.limites_do_documento(doc), *r.LIMITES],
+        "limites": [*r.limites_do_documento(doc, tabelas), *r.LIMITES],
         "atualizacao": atualizacao,
     }
 

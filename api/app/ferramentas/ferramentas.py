@@ -15,6 +15,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -94,6 +95,19 @@ async def _normas(s: AsyncSession, identificadores: set[str]) -> dict[str, dict[
 
 
 DATA = {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+# valores como texto: o JSON não tem decimal, e float perde centavos
+DINHEIRO = {"type": "string", "pattern": r"^\d{1,13}(\.\d{1,2})?$"}
+PERCENTUAL = {"type": "string", "pattern": r"^\d{1,3}(\.\d{1,4})?$"}
+POR_TRIBUTO_PCT = {
+    "type": "object",
+    "properties": {"IBS_UF": PERCENTUAL, "IBS_MUN": PERCENTUAL, "CBS": PERCENTUAL},
+    "additionalProperties": False,
+}
+POR_TRIBUTO_DINHEIRO = {
+    "type": "object",
+    "properties": {"IBS_UF": DINHEIRO, "IBS_MUN": DINHEIRO, "CBS": DINHEIRO},
+    "additionalProperties": False,
+}
 
 
 @dataclass
@@ -701,6 +715,91 @@ async def _consultar_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> st
 
 
 # ---------------------------------------------------------------------------------------------
+# calcular_tributos e explicar_rejeicao (Etapa 2: cálculo e explicação em código)
+
+_SQL_TRECHOS_DAS_REGRAS = """
+    SELECT DISTINCT ON (r.codigo) r.codigo, r.trecho_id, d.id AS documento_id, d.versao
+    FROM regra_validacao r JOIN documento_fonte d ON d.id = r.nt_id
+    WHERE d.identificador = :nt AND r.codigo = ANY(CAST(:codigos AS text[]))
+    ORDER BY r.codigo, (d.status = 'ativo') DESC, d.data_publicacao DESC
+"""
+
+
+def _dec(entrada: dict[str, Any], chave: str) -> Decimal | None:
+    v = entrada.get(chave)
+    return None if v is None else Decimal(str(v))
+
+
+def _por_tributo(entrada: dict[str, Any], chave: str) -> dict[str, Decimal]:
+    return {k: Decimal(str(v)) for k, v in (entrada.get(chave) or {}).items()}
+
+
+async def _calcular_tributos(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.analise.servico import carregar_aliquotas
+    from app.calculo.tributos import FONTE_FORMULAS, EntradaCalculo, ErroCalculo, calcular
+
+    try:
+        e = EntradaCalculo(
+            base_calculo=Decimal(entrada["base_calculo"]),
+            data_emissao=date.fromisoformat(entrada["data_emissao"]),
+            ambiente=entrada.get("ambiente", "producao"),
+            reducao_base_ibs=_dec(entrada, "reducao_base_ibs") or Decimal(0),
+            reducao_base_cbs=_dec(entrada, "reducao_base_cbs") or Decimal(0),
+            reducao_aliquota=_por_tributo(entrada, "reducao_aliquota"),
+            redutor_compra_governamental=_dec(entrada, "redutor_compra_governamental"),
+            diferimento=_por_tributo(entrada, "diferimento"),
+            devolucao_tributos=_por_tributo(entrada, "devolucao_tributos"),
+            tributacao_regular=bool(entrada.get("tributacao_regular", False)),
+            credito_presumido_deduzido=_dec(entrada, "credito_presumido_deduzido") or Decimal(0),
+        )
+        async with ctx.sessionmaker() as s:
+            r = calcular(e, await carregar_aliquotas(s))
+            trechos = (
+                await s.execute(
+                    text(_SQL_TRECHOS_DAS_REGRAS), {"nt": FONTE_FORMULAS[0], "codigos": r["regras"]}
+                )
+            ).all()
+    except (ErroCalculo, ArithmeticError, ValueError) as exc:
+        return _json({"erro": f"entrada inválida para o cálculo: {exc}"})
+    ctx.recuperados.update(t.trecho_id for t in trechos if t.trecho_id)
+    ctx.documentos.update(t.documento_id for t in trechos)
+    return _json(
+        {
+            "aviso": "cálculo feito pelo código (não refaça a conta); mostre os passos e cite as "
+            "regras pelos IDs de regras_citaveis",
+            **r,
+            "regras_citaveis": [
+                {"codigo": t.codigo, "id": t.trecho_id, "versao": t.versao} for t in trechos
+            ],
+        }
+    )
+
+
+async def _explicar_rejeicao(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.suporte.rejeicao import explicar
+
+    async with ctx.sessionmaker() as s:
+        r = await explicar(s, entrada["codigo"])
+        situacoes = await _regras(s, [x["trecho_id"] for x in r.get("regras", [])])
+    for x in r.get("regras", []):
+        ctx.recuperados.add(x["trecho_id"])
+        ctx.documentos.add(x["documento_id"])
+        info = situacoes.get(x["trecho_id"])
+        if info:
+            x["situacao_por_modelo_e_crt"] = info["situacao_por_modelo_e_crt"]
+    return _json(
+        {
+            **r,
+            **(
+                {"como_citar": "cite cada regra pelo trecho_id ([[fonte:ID]])"}
+                if r.get("regras")
+                else {}
+            ),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "buscar_legislacao": {
@@ -759,6 +858,30 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["arquivo_id"],
         "additionalProperties": False,
     },
+    "calcular_tributos": {
+        "type": "object",
+        "properties": {
+            "base_calculo": DINHEIRO,
+            "data_emissao": DATA,
+            "ambiente": {"enum": ["producao", "homologacao"]},
+            "reducao_base_ibs": DINHEIRO,
+            "reducao_base_cbs": DINHEIRO,
+            "reducao_aliquota": POR_TRIBUTO_PCT,
+            "redutor_compra_governamental": PERCENTUAL,
+            "diferimento": POR_TRIBUTO_DINHEIRO,
+            "devolucao_tributos": POR_TRIBUTO_DINHEIRO,
+            "tributacao_regular": {"type": "boolean"},
+            "credito_presumido_deduzido": DINHEIRO,
+        },
+        "required": ["base_calculo", "data_emissao"],
+        "additionalProperties": False,
+    },
+    "explicar_rejeicao": {
+        "type": "object",
+        "properties": {"codigo": {"type": "string", "minLength": 3, "maxLength": 200}},
+        "required": ["codigo"],
+        "additionalProperties": False,
+    },
     "consultar_nt": {
         "type": "object",
         "properties": {
@@ -805,6 +928,20 @@ DESCRICOES = {
         "código da regra da NT, valor encontrado e esperado e a situação de vigência da regra. "
         "`arquivo_id` é o id da análise."
     ),
+    "calcular_tributos": (
+        "Calcula IBS da UF, IBS do município, CBS e vIBS de um item pelas fórmulas da NT "
+        "2025.002 e pela tabela de alíquotas aprovadas na data de emissão. Valores em texto "
+        "decimal ('1000.00'). Opcional: redução de alíquota do cClassTrib por tributo "
+        "(pRedAliq), redutor de compra governamental, redução de base, diferimento (vDif), "
+        "devolução de tributos (vDevTrib), tributação regular e crédito presumido deduzido. "
+        "Devolve os passos da conta e as regras citáveis. Use sempre que a pergunta pedir um valor."
+    ),
+    "explicar_rejeicao": (
+        "Explica uma rejeição da SEFAZ a partir do cStat ('1026', ou a mensagem colada "
+        "'Rejeição 1026: ...') ou do código da regra ('UB18-10'): as regras das NTs que a geram, "
+        "com o texto, o campo do leiaute (XPath, tipo, tamanho), a NT e versão e a situação por "
+        "CRT e modelo. Use no começo de todo atendimento de rejeição."
+    ),
     "consultar_nt": (
         "Situação de uma NT ('NT 2025.002') na data: todas as versões (publicação, status, link "
         "oficial), a versão que vale na data (ou a pedida em `versao`) e o cronograma dela por "
@@ -822,6 +959,8 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "consultar_tabela": _consultar_tabela,
     "analisar_xml": _analisar_xml,
     "consultar_nt": _consultar_nt,
+    "calcular_tributos": _calcular_tributos,
+    "explicar_rejeicao": _explicar_rejeicao,
 }
 
 
