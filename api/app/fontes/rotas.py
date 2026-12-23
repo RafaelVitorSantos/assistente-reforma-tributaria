@@ -335,3 +335,17 @@ async def documento(request: Request, documento_id: int) -> dict[str, Any]:
         if d.tipo in ("nt", "tabela")
         else [],
     }
+
+
+@router.get("/fontes/nt")
+async def situacao_da_nt(
+    request: Request, identificador: str, data: date | None = None, versao: str | None = None
+) -> dict[str, Any]:
+    """Versões de uma NT, a versão que vale na data e o cronograma por ambiente (migration 0016)."""
+    from app.normas.cronograma import situacao_nt
+
+    async with request.app.state.sessionmaker() as s:
+        r = await situacao_nt(s, identificador, data or hoje(), versao)
+    if "erro" in r:
+        raise HTTPException(404, r["erro"])
+    return r

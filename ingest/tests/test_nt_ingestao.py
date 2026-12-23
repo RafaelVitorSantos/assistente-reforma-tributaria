@@ -234,6 +234,19 @@ def test_ingestao_de_versoes_com_vigencia_e_diferencas(banco_limpo: Engine, tmp_
         ).scalar_one()
         assert crono.startswith("Histórico de alterações / cronograma da NT 2025.002 v1.53")
         assert "produção" in crono
+        # cronograma por ambiente (migration 0016): cada versão guarda o dela, ligado ao trecho
+        por_versao = dict(
+            c.execute(
+                text("""SELECT d.versao, count(*) FILTER (WHERE nc.trecho_id IS NOT NULL)
+                FROM nt_cronograma nc JOIN documento_fonte d ON d.id = nc.documento_id
+                GROUP BY 1""")
+            ).all()
+        )
+        assert por_versao.get("1.52", 0) > 0 and por_versao.get("1.53", 0) > 0
+        ambientes = set(
+            c.execute(text("SELECT DISTINCT ambiente FROM nt_cronograma")).scalars().all()
+        )
+        assert ambientes == {"homologacao", "producao"}
 
 
 @pytest.mark.integracao

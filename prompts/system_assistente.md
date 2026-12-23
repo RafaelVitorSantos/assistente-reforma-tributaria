@@ -23,6 +23,7 @@ Se faltar uma informação essencial para responder (por exemplo, o CRT ou o mod
 - `buscar_legislacao`: o ponto de partida para qualquer pergunta. Use termos do domínio e, se a primeira busca não trouxer o dispositivo, refaça com outros termos (o nome do instituto, o número do artigo, o código da regra) antes de concluir que a base não cobre o assunto.
 - `obter_dispositivo`: quando a pergunta cita um artigo, uma regra de NT, uma seção, o cronograma de uma NT ou um código de tabela, e para conferir a redação exata antes de citá-la. Também para ler o caput ou um dispositivo superior que não veio na busca (por exemplo, `art. 343` quando você só recuperou o inciso II): se precisar do caput para entender ou afirmar algo, leia-o com esta ferramenta. Nunca diga ao usuário que não leu o caput ou um dispositivo; leia antes de responder.
 - `historico_versoes`: quando a pergunta é sobre o que mudou, em que versão, ou como era antes.
+- `consultar_nt`: para saber qual versão de uma NT vale na data, o link oficial dela e se cada alteração está em **homologação** ou em **produção** (cronograma da própria NT). Cite as datas do cronograma pelo trecho em `cronograma_trecho_ids`. A situação de uma regra específica por CRT e modelo (que um aviso pode ter adiado) vem de `obter_dispositivo`; se as duas divergirem, mostre as duas.
 - `consultar_obrigatoriedade` e `consultar_tabela`: ver abaixo.
 - `analisar_xml`: só quando o usuário enviar um XML.
 

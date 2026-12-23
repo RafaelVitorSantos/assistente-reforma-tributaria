@@ -111,17 +111,45 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 
 ## Etapas
 
-- [ ] 1. Base de NTs com versão, vigência, ambiente e link
+- [x] 1. Base de NTs com versão, vigência, ambiente e link — **feita** (ver "Registro das etapas")
 - [ ] 2. Ferramentas em código
 - [ ] 3. Modo Suporte
 - [ ] 4. Modo Desenvolvimento
 - [ ] 5. Ligação entre os modos
 - [ ] 6. Avaliação
 
+## Registro das etapas
+
+### Etapa 1 — Base de NTs (feita)
+
+O que já existia e foi reaproveitado: versão, status (`ativo`/`substituido`, a antiga nunca é
+apagada), link oficial, datas de publicação e produção por versão, situação por regra × CRT × modelo
+(`regra_vigencia`) e o cronograma extraído do PDF, mas só em JSON.
+
+Feito:
+- Migration `0016`: tabela `nt_cronograma`, uma linha por alteração × ambiente (`homologacao` =
+  coluna "teste" da NT, `producao`) × data, com a data como está na NT (`valor_fonte`), a leitura
+  dela (`inicio`, `precisao`), o marcador de prazo "até" (`ate`) e o trecho citável. Preenchida a
+  partir do JSON já gravado (515 linhas no corpus atual, todas com trecho).
+- Ingestão (`ingest/chatrt_ingest/nt/pipeline_nt.py`): versões novas gravam o próprio cronograma.
+- `api/app/normas/cronograma.py`: para uma NT e uma data, a versão publicada até a data, o link, e
+  a situação de cada alteração em homologação e em produção (`em_vigor`, `prevista`, `incerta`,
+  `sem_data`). Prazo "até", data ilegível, mais de uma data, e data só com mês/ano (dentro do
+  período) ficam `incerta`: nada vira data exata sem a NT dizer.
+- Ferramenta do LLM `consultar_nt` e rota `GET /fontes/nt?identificador=&data=&versao=`.
+- Testes: `api/tests/test_cronograma_nt.py` (8) e asserções novas em `ingest/tests/test_nt_ingestao.py`.
+- Conferido no corpus real: NT 2026.002 em 23/12/2026 → v1.11, 6 alterações, 5 em produção.
+
+Resultado: API 189 passaram / 1 pulado; ingestão 170; web 45; ruff, format e mypy limpos.
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
    instalação do usuário.
+2. Etapa 1: o cronograma da NT mostra a data como a NT escreve. Prazo "até", mês sem dia e datas
+   múltiplas viram `incerta` em vez de uma data escolhida por mim.
+3. Etapa 1: a "versão que vale na data" é a última publicada até a data. Uma versão publicada
+   depois da data de referência aparece só como `versao_mais_recente`.
 
 ## Pendências
 

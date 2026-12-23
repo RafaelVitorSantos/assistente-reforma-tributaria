@@ -10,7 +10,7 @@ import type { NextRequest } from "next/server";
 import { apiUrl } from "@/lib/api";
 
 const PERMITIDAS: Record<string, RegExp> = {
-  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|xml\/analises\/[0-9a-f-]{36}|admin\/ingestao|admin\/configuracao)$/,
+  GET: /^(conversas|conversas\/[0-9a-f-]{36}|trechos\/\d+|documentos\/\d+|fontes|fontes\/diff|fontes\/nt|xml\/analises\/[0-9a-f-]{36}|admin\/ingestao|admin\/configuracao)$/,
   POST: /^(chat|xml\/analisar|admin\/coleta|admin\/curadoria\/\d+\/desfazer|admin\/configuracao\/(credencial|testar|coleta|abrir-login|atualizar))$/,
   PATCH: /^conversas\/[0-9a-f-]{36}$/,
   DELETE: /^conversas\/[0-9a-f-]{36}$/,

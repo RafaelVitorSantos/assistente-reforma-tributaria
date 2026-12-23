@@ -53,6 +53,28 @@ from chatrt_ingest.parsers.nt_pdf import (
 
 log = logging.getLogger(__name__)
 DIR_CACHE = Path("data/cache/nt")
+
+# Cronograma por ambiente (homologação = coluna "teste" da NT; produção), uma linha por data, ligado
+# ao trecho `cronograma` citável. Mesma leitura do preenchimento inicial da migration 0016.
+CRONOGRAMA_SQL = """
+INSERT INTO nt_cronograma (documento_id, linha, versao_alteracao, descricao, regras, excecoes,
+    ambiente, valor_fonte, inicio, precisao, ate, pagina, trecho_id)
+SELECT d.id, l.ord::smallint, coalesce(l.item->>'versao', d.versao),
+       nullif(l.item->>'descricao', ''),
+       coalesce(ARRAY(SELECT jsonb_array_elements_text(l.item->'regras')), '{}'),
+       coalesce(ARRAY(SELECT jsonb_array_elements_text(l.item->'excecoes')), '{}'),
+       a.ambiente, dt->>'valor', nullif(dt->>'inicio', '')::date, nullif(dt->>'precisao', ''),
+       coalesce((dt->>'ate')::boolean, false), (l.item->>'pagina')::int,
+       (SELECT min(t.id) FROM trecho t
+         WHERE t.documento_id = d.id AND t.chave_dispositivo = 'cronograma')
+FROM documento_fonte d
+CROSS JOIN LATERAL jsonb_array_elements(coalesce(d.metadados->'cronograma', '[]'::jsonb))
+     WITH ORDINALITY AS l(item, ord)
+CROSS JOIN LATERAL (VALUES ('homologacao', 'teste'), ('producao', 'producao')) AS a(ambiente, chave)
+CROSS JOIN LATERAL jsonb_array_elements(coalesce(l.item->a.chave, '[]'::jsonb)) AS dt
+WHERE d.id = :d AND dt->>'valor' IS NOT NULL
+ON CONFLICT DO NOTHING
+"""
 ORGAO = "ENCAT / Portal Nacional da NF-e"
 
 
@@ -422,6 +444,7 @@ def _gravar_versao(
                 "m": json.dumps({"versao": v.versao, "linhas": len(linhas_c)}, ensure_ascii=False),
             },
         )
+        conn.execute(text(CRONOGRAMA_SQL), {"d": doc_id})
     chaves_secao: set[str] = set()
     for i, sec in enumerate(p.secoes):
         chave_s = f"secao:{sec.numero}"

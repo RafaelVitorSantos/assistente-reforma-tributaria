@@ -674,6 +674,33 @@ async def _analisar_xml(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> st
 
 
 # ---------------------------------------------------------------------------------------------
+# consultar_nt (cronograma por ambiente, migration 0016)
+
+
+async def _consultar_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.normas.cronograma import situacao_nt
+
+    data_ref = _data(entrada, ctx)
+    async with ctx.sessionmaker() as s:
+        r = await situacao_nt(s, entrada["identificador"], data_ref, entrada.get("versao"))
+    ctx.recuperados.update(r.get("cronograma_trecho_ids", []))
+    ctx.documentos.update(v["documento_id"] for v in r.get("versoes", []))
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "datas do cronograma: cite o trecho em cronograma_trecho_ids "
+                    "([[fonte:ID]]); publicação e link de uma versão: [[doc:documento_id]]"
+                }
+                if "erro" not in r
+                else {}
+            ),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "buscar_legislacao": {
@@ -732,6 +759,16 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["arquivo_id"],
         "additionalProperties": False,
     },
+    "consultar_nt": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "versao": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "data_referencia": DATA,
+        },
+        "required": ["identificador"],
+        "additionalProperties": False,
+    },
 }
 
 DESCRICOES = {
@@ -768,6 +805,13 @@ DESCRICOES = {
         "código da regra da NT, valor encontrado e esperado e a situação de vigência da regra. "
         "`arquivo_id` é o id da análise."
     ),
+    "consultar_nt": (
+        "Situação de uma NT ('NT 2025.002') na data: todas as versões (publicação, status, link "
+        "oficial), a versão que vale na data (ou a pedida em `versao`) e o cronograma dela por "
+        "alteração, com a situação em HOMOLOGAÇÃO e em PRODUÇÃO (em_vigor, prevista, incerta, "
+        "sem_data) e as datas como estão na NT. Use para 'já está em produção?', 'quando entra "
+        "em homologação?', 'qual a versão vigente?'."
+    ),
 }
 
 _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable[str]]] = {
@@ -777,6 +821,7 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "consultar_obrigatoriedade": _consultar_obrigatoriedade,
     "consultar_tabela": _consultar_tabela,
     "analisar_xml": _analisar_xml,
+    "consultar_nt": _consultar_nt,
 }
 
 
