@@ -116,7 +116,7 @@ Detalhe completo em [docs/diagnostico.md](docs/diagnostico.md). Resumo:
 - [x] 3. Modo Suporte — **feita**
 - [x] 4. Modo Desenvolvimento — **feita**
 - [x] 5. Ligação entre os modos — **feita**
-- [ ] 6. Avaliação
+- [x] 6. Avaliação — **feita** (casos de chat prontos, não rodados: exigem o LLM real)
 
 ## Registro das etapas
 
@@ -265,6 +265,26 @@ Feito (migration `0020`):
 Resultado: API 243 passaram / 1 pulado; ingestão 170; web 58; ruff, format, mypy, tsc e eslint
 limpos. Cópia do corpus migrada até a 0020.
 
+### Etapa 6 — Avaliação (feita, parte com LLM não rodada)
+
+Feito:
+- `eval/casos_modos.yaml`: 32 casos, 18 de **ferramenta** (sem LLM; valores conferidos no corpus
+  de 23/12/2026) e 14 de **chat** (LLM real; `validado: false`). Cada caso diz se deve ir a uma
+  pessoa (`deve_encaminhar`). Formato no `eval/README.md`.
+- `ingest/chatrt_ingest/avaliar_modos.py` e o comando `python -m chatrt_ingest avaliar-modos
+  [--com-llm]` (`make eval-modos`): acertos e erros por modo; encaminhamento como classificação
+  (VP, FP, FN, VN, precisão, recall) e a lista "deveria ter chamado uma pessoa e não chamou" (FN).
+  Relatório em `docs/relatorios/eval-modos.md`.
+- Testes: `ingest/tests/test_avaliar_modos.py` (7), inclusive o conferidor reprovando caso errado.
+
+Resultado da avaliação (corpus de 23/12/2026, sem LLM): Suporte 12/12, Desenvolvimento 6/6;
+encaminhamento VP 5, FP 0, FN 0, VN 13 (precisão 1,0, recall 1,0). Os 14 casos de chat **não
+rodaram**: exigem a credencial do Claude e custam (regra: perguntar antes de usar senha/serviço
+pago). Para rodar: `python -m chatrt_ingest avaliar-modos --com-llm`.
+
+Suítes: API 243 passaram / 1 pulado; ingestão 177; web 58; ruff, format, mypy, tsc e eslint limpos.
+A API subiu de verdade sobre a cópia do corpus (porta 5447) e as rotas novas responderam.
+
 ## Decisões tomadas sozinho (dúvidas menores)
 
 1. Banco de teste próprio (porta 5447, scratchpad) para não interferir na outra sessão nem na
@@ -302,10 +322,26 @@ limpos. Cópia do corpus migrada até a 0020.
    para valer em todos os turnos da conversa sem se passar por pedido de quem escreve.
 16. Etapa 5: aprovar não fecha o chamado (`resolvido` depende da correção no sistema Delphi, que o
    ChatRT não vê); fica `em_especificacao` até o suporte marcar.
+17. Etapa 6: nos casos de ferramenta, "deveria encaminhar" é medido pelo sinal do próprio
+   resultado (erro, cStat fora da base, alíquota sem aprovação, `incerta`, campo não achado);
+   solução conhecida não encontrada e sistema Delphi indisponível não são motivo de encaminhar.
+18. Teste como usuário pelo instalador não foi feito: instalaria por cima da sua instalação e
+   migraria o seu banco (porta 54333). Fica para você (ver Pendências).
 
 ## Pendências
 
 ### Para você
+
+- **Testar pelo instalador** (seu caminho de sempre): gerar o pacote com `instalador/empacotar.ps1`
+  e instalar com `instalar.ps1 -Fonte <pasta>`. Isso aplica as migrations 0016–0020 no seu banco.
+- **Rodar os casos de chat** com o Claude real: `python -m chatrt_ingest avaliar-modos --com-llm`
+  (custa; usa a credencial do `.env`). Só então dá para afirmar a qualidade das respostas nos dois
+  modos.
+- **Integração com o Delphi:** o `ConectorSistema` responde "não disponível"; quando houver
+  integração, implementar um conector em `api/app/conector_sistema/` e trocar
+  `CONECTOR_SISTEMA` (o chamado e a especificação hoje gravam "impacto a confirmar no Delphi").
+- **Revisar e mesclar** a branch `feat/modos-suporte-desenvolvimento` (5 commits locais, nada
+  enviado ao GitHub).
 
 - **Aprovação sem login:** o nome do analista é digitado na tela, sem autenticação. Com o
   `ADMIN_TOKEN` definido, o proxy do Next o injeta nas rotas de aprovação vindas do navegador:
@@ -317,6 +353,11 @@ limpos. Cópia do corpus migrada até a 0020.
   hoje só são chamáveis com o token direto na API.
 
 ### Para o analista fiscal
+
+- **Validar os 14 casos de chat** de `eval/casos_modos.yaml` (perguntas, se deve ou não
+  encaminhar, fontes esperadas) e marcar `validado: true`.
+- **Aprovar as especificações e soluções** pela tela `/aprovacoes` à medida que forem geradas;
+  nenhuma especificação vira solução do Suporte sem essa aprovação.
 
 - **Reconfirmar as 5 alíquotas de produção** da carga inicial (`aliquota_tributo`, versão 1):
   IBS UF 0,1% (2025–2026) e 0,05% (2027–2028); IBS município 0% (2025–2026) e 0,05% (2027–2028);

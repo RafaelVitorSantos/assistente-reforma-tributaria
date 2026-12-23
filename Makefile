@@ -1,6 +1,6 @@
 # Requer GNU make (Linux/macOS/WSL/Git Bash com make). No Windows sem GNU make, use os
 # comandos equivalentes listados no README.
-.PHONY: help up down logs ps migrate test test-api test-web lint lint-api lint-web eval aceite validar-ingestao
+.PHONY: help up down logs ps migrate test test-api test-web lint lint-api lint-web eval eval-modos aceite validar-ingestao
 
 API_PY ?= api/.venv/bin/python
 
@@ -42,6 +42,9 @@ eval: ## conferência das fontes + eval de recuperação + eval do LLM (usa o LL
 	$(API_PY) -m chatrt_ingest conferir-eval
 	$(API_PY) -m chatrt_ingest avaliar-busca
 	$(API_PY) -m chatrt_ingest avaliar-chat
+
+eval-modos: ## avaliação por modo (Suporte/Desenvolvimento): casos de ferramenta, sem LLM
+	$(API_PY) -m chatrt_ingest avaliar-modos
 
 validar-ingestao: ## confere ao vivo as fontes oficiais x o que está no banco (usa o contêiner coletor)
 	docker compose exec coletor python -m chatrt_ingest validar-ingestao

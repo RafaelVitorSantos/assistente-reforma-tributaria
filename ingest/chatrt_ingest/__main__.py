@@ -371,6 +371,25 @@ def cmd_avaliar_busca(args: argparse.Namespace) -> None:
     print(f"eval de recuperação gravado em {destino}")
 
 
+def cmd_avaliar_modos(args: argparse.Namespace) -> None:
+    from chatrt_ingest.avaliar_modos import avaliar as avaliar_modos
+    from chatrt_ingest.avaliar_modos import metricas
+
+    md, resultados = avaliar_modos(
+        Path("eval/casos_modos.yaml"), com_llm=args.com_llm, ids=args.ids or None
+    )
+    destino = Path("docs/relatorios/eval-modos.md")
+    destino.write_text(md, encoding="utf-8")
+    m = metricas(resultados)
+    erros = sum(v["erros"] for v in m["por_modo"].values()) + m["nao_rodaram"]
+    print(
+        f"avaliação por modo gravada em {destino}: {len(resultados)} caso(s), {erros} com erro, "
+        f"{len(m['deveria_ter_chamado_pessoa'])} sem encaminhamento devido"
+    )
+    if erros:
+        sys.exit(1)
+
+
 def cmd_avaliar_chat(args: argparse.Namespace) -> None:
     from chatrt_ingest.avaliar_chat import avaliar as avaliar_chat
 
@@ -475,6 +494,11 @@ def main(argv: list[str] | None = None) -> None:
         "--reaproveitar",
         help="bruto anterior (data/eval/llm-*.json): reconfere sem chamar o LLM; refaz só os erros",
     )
+    am = sub.add_parser(
+        "avaliar-modos", help="casos por modo: acertos, erros e encaminhamento (sem LLM por padrão)"
+    )
+    am.add_argument("--com-llm", action="store_true", help="roda também os casos de chat (custa)")
+    am.add_argument("--ids", nargs="*", help="só estes casos")
     sub.add_parser("revisao-eval", help="docs/revisao-eval.md: pergunta x texto integral da fonte")
     sub.add_parser("conferir-eval", help="fontes esperadas do eval x base (data de referência)")
     tb = sub.add_parser("ingerir-tabelas", help="IT 2025.002: CST, cClassTrib, cCredPres")
@@ -519,6 +543,8 @@ def main(argv: list[str] | None = None) -> None:
         cmd_precedencia_nt(args)
     elif args.cmd == "avaliar-chat":
         cmd_avaliar_chat(args)
+    elif args.cmd == "avaliar-modos":
+        cmd_avaliar_modos(args)
     elif args.cmd == "coletar":
         cmd_coletar(args)
     elif args.cmd == "agendador":
