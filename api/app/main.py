@@ -11,14 +11,18 @@ from app import health
 from app.admin.configuracao import router as configuracao_router
 from app.admin.rotas import router as admin_router
 from app.analise.rotas import router as xml_router
-from app.chat.orquestrador import ServicoChat, carregar_system
+from app.aprovacoes.rotas import router as aprovacoes_router
+from app.chat.orquestrador import ServicoChat, carregar_modos, carregar_system
 from app.chat.rotas import router as chat_router
 from app.config import get_settings
 from app.db import criar_engine, criar_sessionmaker
+from app.desenvolvimento.especificacoes import router as especificacoes_router
 from app.embeddings import EmbeddingProvider, ErroEmbedding, criar_provider
 from app.fontes.rotas import router as fontes_router
 from app.llm import criar_llm
 from app.logging_config import configurar_logging
+from app.suporte.chamados import router as chamados_router
+from app.suporte.solucoes import router as solucoes_router
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +37,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.sessionmaker = criar_sessionmaker(engine)
     try:
         system = carregar_system(settings)
+        modos = carregar_modos(settings)
         embeddings = criar_provider(settings)
     except (OSError, ErroEmbedding) as exc:
         log.error("chat indisponível (/chat responde 503): %s", exc)
@@ -44,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             settings,
             lambda: criar_llm(get_settings()),  # relido após a tela Configurações
             system,
+            modos,
         )
     aquecimento = None
     if app.state.chat is not None and settings.chat_pre_carregar_embeddings:
@@ -81,3 +87,7 @@ app.include_router(xml_router)
 app.include_router(admin_router)
 app.include_router(configuracao_router)
 app.include_router(fontes_router)
+app.include_router(aprovacoes_router)
+app.include_router(chamados_router)
+app.include_router(especificacoes_router)
+app.include_router(solucoes_router)

@@ -1,6 +1,8 @@
 """Uma regra, um teste: cada mutação do XML modelo dispara a regra da NT 2025.002 e só ela."""
 
 import re
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -40,6 +42,15 @@ TABELAS = r.Tabelas(
         "811": _cst(IndAjusteCompet=True),
     },
     cclasstrib={"000001": {}, "200022": {"IndTribRegular": True}},
+    # dados de teste no formato da tabela aliquota_tributo (os valores da carga da migration 0017)
+    aliquotas=[
+        r.Aliquota("IBS_UF", "producao", date(2025, 1, 1), date(2027, 1, 1), Decimal("0.1")),
+        r.Aliquota("IBS_UF", "producao", date(2027, 1, 1), date(2029, 1, 1), Decimal("0.05")),
+        r.Aliquota("IBS_MUN", "producao", date(2025, 1, 1), date(2027, 1, 1), Decimal("0")),
+        r.Aliquota("IBS_MUN", "producao", date(2027, 1, 1), date(2029, 1, 1), Decimal("0.05")),
+        r.Aliquota("CBS", "producao", date(2025, 1, 1), date(2027, 1, 1), Decimal("0.9")),
+        r.Aliquota("IBS_UF", "homologacao", date(2026, 1, 1), date(2027, 1, 1), Decimal("0.05")),
+    ],
 )
 
 
@@ -198,20 +209,46 @@ def test_excecoes_e_anos() -> None:
     assert "UB56-10" not in codigos(em_2027.replace("<pCBS>0.9000</pCBS>", "<pCBS>8.8000</pCBS>"))
 
 
-def test_ano_sem_aliquota_na_nt_fica_registrado_nos_limites() -> None:
-    # a NT só fixa a CBS até 2026 e o IBS até 2028: depois, a regra não confere e o resultado diz
+def test_ano_sem_aliquota_na_tabela_fica_registrado_nos_limites() -> None:
+    # a tabela só tem a CBS até 2026 e o IBS até 2028: depois, a regra não confere e o resultado diz
     def limites(ano: int, xml: str = MODELO) -> list[str]:
         doc = ler(xml.replace("2026-11-20T10:00:00-03:00", f"{ano}-02-10T10:00:00-03:00").encode())
-        return r.limites_do_documento(doc)
+        return r.limites_do_documento(doc, TABELAS)
 
     assert limites(2026) == []
     (cbs,) = limites(2027)
     assert "CBS (pCBS) não foi conferida (UB56-10)" in cbs
-    assert "de 2025 a 2026" in cbs and "de 2027 ainda será publicada" in cbs
+    assert "tabela de alíquotas aprovadas não tem valor" in cbs and "10/02/2027" in cbs
     regras = [re.search(r"\((UB[\d-]+)\)", x).group(1) for x in limites(2029)]  # type: ignore[union-attr]
     assert regras == ["UB56-10", "UB18-10", "UB37-10"]
     # devolução dispensa as regras de alíquota: nada a registrar
     assert limites(2027, troca("<finNFe>1</finNFe>", "<finNFe>4</finNFe>")) == []
+    # tabela vazia (nada aprovado): nenhuma alíquota é conferida, e as três ficam registradas
+    vazia = r.Tabelas(cst=TABELAS.cst, cclasstrib=TABELAS.cclasstrib)
+    assert len(r.limites_do_documento(ler(MODELO.encode()), vazia)) == 3
+    assert not {"UB18-10", "UB56-10"} & {
+        a.codigo
+        for a in r.aplicar(
+            ler(MODELO.replace("<pCBS>0.9000</pCBS>", "<pCBS>0.5000</pCBS>").encode()), vazia
+        )
+    }
+
+
+def test_homologacao_aceita_tambem_o_valor_registrado_para_ela() -> None:
+    # o XML modelo é de homologação (tpAmb 2)
+    homologacao = troca("<pIBSUF>0.1000</pIBSUF>", "<pIBSUF>0.0500</pIBSUF>")
+    assert "UB18-10" not in codigos(homologacao)
+    producao = homologacao.replace("<tpAmb>2</tpAmb>", "<tpAmb>1</tpAmb>")
+    assert "UB18-10" in codigos(producao)  # em produção só 0,1
+
+    def esperado(xml: str) -> str | None:
+        doc = ler(xml.replace("<pIBSUF>0.0500", "<pIBSUF>0.0700").encode())
+        return next(a.esperado for a in r.aplicar(doc, TABELAS) if a.codigo == "UB18-10")
+
+    assert esperado(producao) == "0.1"
+    assert esperado(homologacao) == "0.05 ou 0.1"
+    assert ler(producao.encode()).ambiente == "producao"
+    assert ler(homologacao.encode()).ambiente == "homologacao"
 
 
 def test_grupos_por_cst_e_excecao_da_perda_em_estoque() -> None:
@@ -271,6 +308,17 @@ def test_leitura_recusa_o_que_nao_e_nfe() -> None:
         (b"", "vazio"),
         (b"<NFe", "mal formado"),
         (b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b">]><NFe/>', "DTD"),
+        # entidade externa (XXE): recusada antes de qualquer leitura de arquivo ou rede
+        (
+            b'<?xml version="1.0"?><!DOCTYPE NFe [<!ENTITY x SYSTEM "file:///c:/windows/win.ini">]>'
+            b"<NFe>&x;</NFe>",
+            "DTD",
+        ),
+        (
+            b'<NFe xmlns="http://www.portalfiscal.inf.br/nfe"><!ENTITY x SYSTEM "http://exemplo.invalid/">'
+            b"</NFe>",
+            "DTD",
+        ),
         (b"<a/>", "não é uma NF-e"),
         (MODELO.replace("<mod>55</mod>", "<mod>57</mod>").encode(), "modelo 57"),
         (b"x" * (5 * 1024 * 1024 + 1), "limite"),

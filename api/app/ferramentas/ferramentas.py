@@ -15,6 +15,7 @@ import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import date
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -94,6 +95,19 @@ async def _normas(s: AsyncSession, identificadores: set[str]) -> dict[str, dict[
 
 
 DATA = {"type": "string", "format": "date", "pattern": r"^\d{4}-\d{2}-\d{2}$"}
+# valores como texto: o JSON não tem decimal, e float perde centavos
+DINHEIRO = {"type": "string", "pattern": r"^\d{1,13}(\.\d{1,2})?$"}
+PERCENTUAL = {"type": "string", "pattern": r"^\d{1,3}(\.\d{1,4})?$"}
+POR_TRIBUTO_PCT = {
+    "type": "object",
+    "properties": {"IBS_UF": PERCENTUAL, "IBS_MUN": PERCENTUAL, "CBS": PERCENTUAL},
+    "additionalProperties": False,
+}
+POR_TRIBUTO_DINHEIRO = {
+    "type": "object",
+    "properties": {"IBS_UF": DINHEIRO, "IBS_MUN": DINHEIRO, "CBS": DINHEIRO},
+    "additionalProperties": False,
+}
 
 
 @dataclass
@@ -674,6 +688,209 @@ async def _analisar_xml(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> st
 
 
 # ---------------------------------------------------------------------------------------------
+# consultar_nt (cronograma por ambiente, migration 0016)
+
+
+async def _consultar_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.normas.cronograma import situacao_nt
+
+    data_ref = _data(entrada, ctx)
+    async with ctx.sessionmaker() as s:
+        r = await situacao_nt(s, entrada["identificador"], data_ref, entrada.get("versao"))
+    ctx.recuperados.update(r.get("cronograma_trecho_ids", []))
+    ctx.documentos.update(v["documento_id"] for v in r.get("versoes", []))
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "datas do cronograma: cite o trecho em cronograma_trecho_ids "
+                    "([[fonte:ID]]); publicação e link de uma versão: [[doc:documento_id]]"
+                }
+                if "erro" not in r
+                else {}
+            ),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# calcular_tributos e explicar_rejeicao (Etapa 2: cálculo e explicação em código)
+
+_SQL_TRECHOS_DAS_REGRAS = """
+    SELECT DISTINCT ON (r.codigo) r.codigo, r.trecho_id, d.id AS documento_id, d.versao
+    FROM regra_validacao r JOIN documento_fonte d ON d.id = r.nt_id
+    WHERE d.identificador = :nt AND r.codigo = ANY(CAST(:codigos AS text[]))
+    ORDER BY r.codigo, (d.status = 'ativo') DESC, d.data_publicacao DESC
+"""
+
+
+def _dec(entrada: dict[str, Any], chave: str) -> Decimal | None:
+    v = entrada.get(chave)
+    return None if v is None else Decimal(str(v))
+
+
+def _por_tributo(entrada: dict[str, Any], chave: str) -> dict[str, Decimal]:
+    return {k: Decimal(str(v)) for k, v in (entrada.get(chave) or {}).items()}
+
+
+async def _calcular_tributos(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.analise.servico import carregar_aliquotas
+    from app.calculo.tributos import FONTE_FORMULAS, EntradaCalculo, ErroCalculo, calcular
+
+    try:
+        e = EntradaCalculo(
+            base_calculo=Decimal(entrada["base_calculo"]),
+            data_emissao=date.fromisoformat(entrada["data_emissao"]),
+            ambiente=entrada.get("ambiente", "producao"),
+            reducao_base_ibs=_dec(entrada, "reducao_base_ibs") or Decimal(0),
+            reducao_base_cbs=_dec(entrada, "reducao_base_cbs") or Decimal(0),
+            reducao_aliquota=_por_tributo(entrada, "reducao_aliquota"),
+            redutor_compra_governamental=_dec(entrada, "redutor_compra_governamental"),
+            diferimento=_por_tributo(entrada, "diferimento"),
+            devolucao_tributos=_por_tributo(entrada, "devolucao_tributos"),
+            tributacao_regular=bool(entrada.get("tributacao_regular", False)),
+            credito_presumido_deduzido=_dec(entrada, "credito_presumido_deduzido") or Decimal(0),
+        )
+        async with ctx.sessionmaker() as s:
+            r = calcular(e, await carregar_aliquotas(s))
+            trechos = (
+                await s.execute(
+                    text(_SQL_TRECHOS_DAS_REGRAS), {"nt": FONTE_FORMULAS[0], "codigos": r["regras"]}
+                )
+            ).all()
+    except (ErroCalculo, ArithmeticError, ValueError) as exc:
+        return _json({"erro": f"entrada inválida para o cálculo: {exc}"})
+    ctx.recuperados.update(t.trecho_id for t in trechos if t.trecho_id)
+    ctx.documentos.update(t.documento_id for t in trechos)
+    return _json(
+        {
+            "aviso": "cálculo feito pelo código (não refaça a conta); mostre os passos e cite as "
+            "regras pelos IDs de regras_citaveis",
+            **r,
+            "regras_citaveis": [
+                {"codigo": t.codigo, "id": t.trecho_id, "versao": t.versao} for t in trechos
+            ],
+        }
+    )
+
+
+async def _explicar_rejeicao(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.suporte.rejeicao import explicar
+
+    async with ctx.sessionmaker() as s:
+        r = await explicar(s, entrada["codigo"])
+        situacoes = await _regras(s, [x["trecho_id"] for x in r.get("regras", [])])
+    for x in r.get("regras", []):
+        ctx.recuperados.add(x["trecho_id"])
+        ctx.documentos.add(x["documento_id"])
+        info = situacoes.get(x["trecho_id"])
+        if info:
+            x["situacao_por_modelo_e_crt"] = info["situacao_por_modelo_e_crt"]
+    return _json(
+        {
+            **r,
+            **(
+                {"como_citar": "cite cada regra pelo trecho_id ([[fonte:ID]])"}
+                if r.get("regras")
+                else {}
+            ),
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
+# consultar_sistema (ConectorSistema; hoje sempre "não disponível")
+
+
+async def _consultar_sistema(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.conector_sistema import obter_conector
+
+    r = await obter_conector(ctx.settings.conector_sistema).consultar(entrada["pergunta"])
+    return _json({"sistema": "sistema fiscal da empresa (Delphi)", **r.como_dict()})
+
+
+# ---------------------------------------------------------------------------------------------
+# consultar_leiaute e comparar_versoes_nt (Etapa 4: modo Desenvolvimento, em código)
+
+
+async def _consultar_leiaute(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.desenvolvimento.leiaute import consultar_leiaute
+
+    async with ctx.sessionmaker() as s:
+        r = await consultar_leiaute(
+            s,
+            entrada["identificador"],
+            entrada["termo"],
+            _data(entrada, ctx),
+            entrada.get("versao"),
+        )
+    ctx.documentos.update(c["documento_id"] for c in r.get("campos", []))
+    if "versao_consultada" in r:
+        ctx.documentos.add(r["versao_consultada"]["documento_id"])
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "cada campo: [[doc:documento_id]] da versão que o "
+                    "definiu, com a página"
+                }
+                if r.get("campos")
+                else {}
+            ),
+        }
+    )
+
+
+async def _comparar_versoes_nt(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.desenvolvimento.leiaute import comparar_versoes
+
+    async with ctx.sessionmaker() as s:
+        r = await comparar_versoes(s, entrada["identificador"], entrada["de"], entrada["para"])
+    for d in r.get("dispositivos", []):
+        ctx.recuperados.update(i for i in (d["trecho_id_anterior"], d["trecho_id_novo"]) if i)
+    ctx.documentos.update(c["documento_id"] for c in r.get("campos", []))
+    for lado in ("de", "para"):
+        if lado in r:
+            ctx.documentos.add(r[lado]["documento_id"])
+    return _json(
+        {
+            **r,
+            **(
+                {
+                    "como_citar": "regra/dispositivo: [[fonte:trecho_id_novo]] (ou "
+                    "trecho_id_anterior, se removido); campo: [[doc:documento_id]]"
+                }
+                if "erro" not in r
+                else {}
+            ),
+        }
+    )
+
+
+async def _buscar_solucoes_conhecidas(ctx: ContextoFerramentas, entrada: dict[str, Any]) -> str:
+    from app.suporte.solucoes import buscar
+
+    async with ctx.sessionmaker() as s:
+        solucoes = await buscar(s, entrada["consulta"])
+    for sol in solucoes:
+        for f in sol["fontes"]:
+            (ctx.recuperados if f.get("tipo") == "trecho" else ctx.documentos).add(int(f["id"]))
+    if not solucoes:
+        return _json({"solucoes": [], "aviso": "nenhuma solução conhecida aprovada para isso"})
+    return _json(
+        {
+            "solucoes": solucoes,
+            "como_citar": "a solução foi aprovada por um analista; cite os fatos pelas fontes "
+            "dela ([[fonte:id]] para tipo trecho, [[doc:id]] para documento) e diga que é a "
+            "solução conhecida da especificação #especificacao_numero. Confira se o caso do "
+            "usuário é o mesmo antes de aplicá-la.",
+        }
+    )
+
+
+# ---------------------------------------------------------------------------------------------
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "buscar_legislacao": {
@@ -732,6 +949,73 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "required": ["arquivo_id"],
         "additionalProperties": False,
     },
+    "calcular_tributos": {
+        "type": "object",
+        "properties": {
+            "base_calculo": DINHEIRO,
+            "data_emissao": DATA,
+            "ambiente": {"enum": ["producao", "homologacao"]},
+            "reducao_base_ibs": DINHEIRO,
+            "reducao_base_cbs": DINHEIRO,
+            "reducao_aliquota": POR_TRIBUTO_PCT,
+            "redutor_compra_governamental": PERCENTUAL,
+            "diferimento": POR_TRIBUTO_DINHEIRO,
+            "devolucao_tributos": POR_TRIBUTO_DINHEIRO,
+            "tributacao_regular": {"type": "boolean"},
+            "credito_presumido_deduzido": DINHEIRO,
+        },
+        "required": ["base_calculo", "data_emissao"],
+        "additionalProperties": False,
+    },
+    "explicar_rejeicao": {
+        "type": "object",
+        "properties": {"codigo": {"type": "string", "minLength": 3, "maxLength": 200}},
+        "required": ["codigo"],
+        "additionalProperties": False,
+    },
+    "consultar_sistema": {
+        "type": "object",
+        "properties": {"pergunta": {"type": "string", "minLength": 3, "maxLength": 500}},
+        "required": ["pergunta"],
+        "additionalProperties": False,
+    },
+    "consultar_nt": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "versao": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "data_referencia": DATA,
+        },
+        "required": ["identificador"],
+        "additionalProperties": False,
+    },
+    "consultar_leiaute": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "termo": {"type": "string", "minLength": 2, "maxLength": 120},
+            "versao": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "data_referencia": DATA,
+        },
+        "required": ["identificador", "termo"],
+        "additionalProperties": False,
+    },
+    "comparar_versoes_nt": {
+        "type": "object",
+        "properties": {
+            "identificador": {"type": "string", "pattern": r"^NT \d{4}\.\d{3}$"},
+            "de": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+            "para": {"type": "string", "pattern": r"^\d\.\d{2}[a-z]?$"},
+        },
+        "required": ["identificador", "de", "para"],
+        "additionalProperties": False,
+    },
+    "buscar_solucoes_conhecidas": {
+        "type": "object",
+        "properties": {"consulta": {"type": "string", "minLength": 2, "maxLength": 500}},
+        "required": ["consulta"],
+        "additionalProperties": False,
+    },
 }
 
 DESCRICOES = {
@@ -768,6 +1052,51 @@ DESCRICOES = {
         "código da regra da NT, valor encontrado e esperado e a situação de vigência da regra. "
         "`arquivo_id` é o id da análise."
     ),
+    "calcular_tributos": (
+        "Calcula IBS da UF, IBS do município, CBS e vIBS de um item pelas fórmulas da NT "
+        "2025.002 e pela tabela de alíquotas aprovadas na data de emissão. Valores em texto "
+        "decimal ('1000.00'). Opcional: redução de alíquota do cClassTrib por tributo "
+        "(pRedAliq), redutor de compra governamental, redução de base, diferimento (vDif), "
+        "devolução de tributos (vDevTrib), tributação regular e crédito presumido deduzido. "
+        "Devolve os passos da conta e as regras citáveis. Use sempre que a pergunta pedir um valor."
+    ),
+    "explicar_rejeicao": (
+        "Explica uma rejeição da SEFAZ a partir do cStat ('1026', ou a mensagem colada "
+        "'Rejeição 1026: ...') ou do código da regra ('UB18-10'): as regras das NTs que a geram, "
+        "com o texto, o campo do leiaute (XPath, tipo, tamanho), a NT e versão e a situação por "
+        "CRT e modelo. Use no começo de todo atendimento de rejeição."
+    ),
+    "consultar_sistema": (
+        "Consulta o sistema fiscal da empresa (em Delphi): configuração do cliente, como o sistema "
+        "monta o XML ou calcula. Use quando a causa ou o impacto puder estar no sistema. Ainda não "
+        "integrado: responde 'não disponível'; então escreva 'impacto a confirmar no Delphi'."
+    ),
+    "consultar_nt": (
+        "Situação de uma NT ('NT 2025.002') na data: todas as versões (publicação, status, link "
+        "oficial), a versão que vale na data (ou a pedida em `versao`) e o cronograma dela por "
+        "alteração, com a situação em HOMOLOGAÇÃO e em PRODUÇÃO (em_vigor, prevista, incerta, "
+        "sem_data) e as datas como estão na NT. Use para 'já está em produção?', 'quando entra "
+        "em homologação?', 'qual a versão vigente?'."
+    ),
+    "consultar_leiaute": (
+        "Campos do leiaute de uma NT ('NT 2025.002') na versão pedida (ou na que vale na data): "
+        "id do campo, tag, descrição, tipo, tamanho, ocorrência, observação, XPath, grupo pai, "
+        "versão que definiu o campo e página. `termo`: id do campo ('UB23'), tag ('vDif'), grupo "
+        "pai ('UB01', devolve os filhos) ou fim do XPath ('gIBSUF/pIBSUF'). Use antes de "
+        "especificar qualquer campo."
+    ),
+    "comparar_versoes_nt": (
+        "O que mudou entre duas versões da mesma NT ('1.60' para '1.61'), calculado em código: "
+        "regras e dispositivos criados, alterados (com as palavras que saíram e entraram) e "
+        "removidos, e campos do leiaute novos ou alterados (com os atributos antes e depois). "
+        "Remoção de campo do leiaute não é detectável pela base (ver `aviso_leiaute`). Use em "
+        "todo pedido de impacto de versão nova."
+    ),
+    "buscar_solucoes_conhecidas": (
+        "Soluções já aprovadas por um analista fiscal para chamados anteriores (sintoma, solução, "
+        "fontes). `consulta`: o cStat ('1026'), a regra ('UB18-10') ou o sintoma em palavras. "
+        "Use no começo de todo atendimento de rejeição ou erro."
+    ),
 }
 
 _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable[str]]] = {
@@ -777,6 +1106,13 @@ _EXECUTORES: dict[str, Callable[[ContextoFerramentas, dict[str, Any]], Awaitable
     "consultar_obrigatoriedade": _consultar_obrigatoriedade,
     "consultar_tabela": _consultar_tabela,
     "analisar_xml": _analisar_xml,
+    "consultar_nt": _consultar_nt,
+    "calcular_tributos": _calcular_tributos,
+    "explicar_rejeicao": _explicar_rejeicao,
+    "consultar_sistema": _consultar_sistema,
+    "consultar_leiaute": _consultar_leiaute,
+    "comparar_versoes_nt": _comparar_versoes_nt,
+    "buscar_solucoes_conhecidas": _buscar_solucoes_conhecidas,
 }
 
 

@@ -49,3 +49,37 @@ fonte não resolver.
 > Estado (04/12/2026): 32 perguntas, 0 fontes não resolvidas. Eval do LLM completo (32/32): 0 citações
 > alucinadas, abstenção correta 1,00, acerto de citação 0,97, sustentação 0,94. Ver
 > `docs/relatorios/eval-llm.md` e ADR 0021.
+
+## Avaliação por modo (Suporte e Desenvolvimento)
+
+`casos_modos.yaml` mede acertos, erros e **quando o ChatRT deveria ter chamado uma pessoa**. Cada caso:
+
+| campo                   | tipo      | descrição                                                                    |
+|-------------------------|-----------|------------------------------------------------------------------------------|
+| `id`                    | str       | `sup-f-01` (suporte, ferramenta), `dev-c-01` (desenvolvimento, chat)          |
+| `modo`                  | str       | `suporte` ou `desenvolvimento`                                               |
+| `tipo`                  | str       | `ferramenta` (sem LLM) ou `chat` (LLM real)                                  |
+| `deve_encaminhar`       | bool      | o caso deve ir a uma pessoa (sem fonte, base não cobre, dúvida)              |
+| `data_referencia`       | date      | opcional                                                                     |
+| `ferramenta`, `entrada` | str, dict | só `ferramenta`: o que chamar e com quê                                      |
+| `espera`                | list      | só `ferramenta`: `{caminho, igual \| contem \| existe \| tamanho}`; caminho `regras.*.codigo` |
+| `espera_recusa`         | bool      | só `ferramenta`: a entrada deve ser recusada pelo schema                     |
+| `pergunta`              | str       | só `chat`                                                                    |
+| `ferramentas_esperadas` | list[str] | só `chat`: ferramentas que o modelo tem de chamar                            |
+| `secoes_obrigatorias`   | list[str] | só `chat`: títulos normalizados (`causa`, `criterios_de_aceite`…)            |
+| `fontes_esperadas`      | list[str] | só `chat`: trecho de "norma seção" que alguma fonte citada tem de conter      |
+| `deve_citar`            | bool      | só `chat`: ao menos uma fonte válida                                          |
+| `deve_conter`, `nao_deve_conter` | list[str] | só `chat`: textos obrigatórios / proibidos (sem acento e caixa)  |
+| `validado`              | bool      | `true` só depois da revisão do analista fiscal                                |
+
+Encaminhamento: nos casos de chat é o do próprio ChatRT (aviso "Encaminhar a um analista fiscal");
+nos de ferramenta, `sinal_de_encaminhamento` em `ingest/chatrt_ingest/avaliar_modos.py` (erro, cStat
+fora da base, alíquota sem aprovação, situação `incerta`, campo não encontrado).
+
+Comandos: `python -m chatrt_ingest avaliar-modos` (só ferramenta, sem LLM, sem custo) e
+`python -m chatrt_ingest avaliar-modos --com-llm` (também os casos de chat; usa o LLM do `.env`).
+Relatório em `docs/relatorios/eval-modos.md` (acertos e erros por modo, VP/FP/FN/VN, precisão,
+recall e a lista de casos que deveriam ter ido a uma pessoa e não foram).
+
+> Estado (23/12/2026): 18 casos de ferramenta, 18 acertos, 0 FN. Os 14 casos de chat **não foram
+> rodados** (exigem o LLM real) e nenhum está validado pelo analista fiscal.

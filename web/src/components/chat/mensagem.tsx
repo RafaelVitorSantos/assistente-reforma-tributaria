@@ -1,12 +1,14 @@
 "use client";
 
-import { Check, CircleAlert, Copy, LoaderCircle, RefreshCw } from "lucide-react";
+import { Check, CircleAlert, ClipboardList, Copy, FileCheck2, LoaderCircle, MessageSquareText, RefreshCw, UserRound } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
 import { Resposta } from "@/components/chat/resposta";
 import type { MensagemUI } from "@/components/chat/chat";
+import type { FonteResposta, Modo } from "@/lib/chat";
 import type { RefCitacao } from "@/lib/citacoes";
+import { secaoDoTexto, semMarcadores } from "@/lib/secoes";
 import { dataBr } from "@/lib/formatos";
 import { textoVisivel } from "@/lib/xml-no-chat";
 
@@ -17,11 +19,24 @@ const ROTULO_FERRAMENTA: Record<string, string> = {
   consultar_obrigatoriedade: "Consultando a obrigatoriedade de emissão",
   consultar_tabela: "Consultando a tabela do IT 2025.002",
   analisar_xml: "Analisando o XML",
+  consultar_nt: "Consultando versões e cronograma da NT",
+  calcular_tributos: "Calculando IBS e CBS",
+  explicar_rejeicao: "Procurando a regra da rejeição",
+  consultar_sistema: "Consultando o sistema da empresa",
+  consultar_leiaute: "Consultando o leiaute",
+  comparar_versoes_nt: "Comparando versões da NT",
+  buscar_solucoes_conhecidas: "Procurando soluções aprovadas",
 };
+
+/** Versão com sentido para o usuário: NT e tabela. Nas leis, a "versão" é a coleta interna. */
+function rotuloFonte(f: FonteResposta): string {
+  const versao = f.tipo_documento === "nt" || f.tipo_documento === "tabela" ? ` v${f.versao}` : "";
+  return `${f.norma}${versao} — ${f.secao}`;
+}
 
 function resumoEntrada(entrada: Record<string, unknown> | null): string {
   if (!entrada) return "";
-  const partes = ["consulta", "identificador", "artigo_ou_regra", "tabela", "codigo"]
+  const partes = ["consulta", "identificador", "artigo_ou_regra", "tabela", "codigo", "campo", "versao"]
     .map((k) => entrada[k])
     .filter((v): v is string => typeof v === "string");
   if (typeof entrada.modelo === "number") partes.push(`modelo ${entrada.modelo}`);
@@ -39,6 +54,7 @@ const acao =
 
 type Props = {
   mensagem: MensagemUI;
+  modo?: Modo;
   ultimaResposta: boolean;
   podeRegenerar: boolean;
   aoAbrirFonte: (ref: RefCitacao & { data: string }) => void;
@@ -46,8 +62,13 @@ type Props = {
 };
 
 /** Pergunta: balão arredondado à direita. Resposta: sem balão, à esquerda, com Markdown e ações. */
-export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFonte, aoRegenerar }: Props) {
+export function Mensagem({ mensagem: m, modo = "suporte", ultimaResposta, podeRegenerar, aoAbrirFonte, aoRegenerar }: Props) {
   const [copiado, setCopiado] = useState(false);
+  const [copiadoCliente, setCopiadoCliente] = useState(false);
+  const [chamado, setChamado] = useState<{ id: string; numero: number } | null>(null);
+  const [especificacao, setEspecificacao] = useState<{ id: string; numero: number } | null>(null);
+  const [criando, setCriando] = useState(false);
+  const [erroAcao, setErroAcao] = useState<string | null>(null);
 
   if (m.papel === "user") {
     return (
@@ -65,6 +86,42 @@ export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFo
       setTimeout(() => setCopiado(false), 2000);
     } catch {
       /* sem permissão da área de transferência: nada a fazer */
+    }
+  };
+
+  const mensagemCliente = m.texto ? secaoDoTexto(m.texto, "mensagem_para_o_cliente") : null;
+
+  const copiarParaCliente = async () => {
+    if (!mensagemCliente) return;
+    try {
+      await navigator.clipboard.writeText(semMarcadores(mensagemCliente));
+      setCopiadoCliente(true);
+      setTimeout(() => setCopiadoCliente(false), 2000);
+    } catch {
+      /* sem permissão da área de transferência */
+    }
+  };
+
+  const registrar = async (tipo: "chamados" | "especificacoes") => {
+    if (!m.mensagemId || criando) return;
+    setCriando(true);
+    setErroAcao(null);
+    try {
+      const r = await fetch(`/api/${tipo}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mensagem_id: m.mensagemId }),
+      });
+      const corpo = (await r.json().catch(() => null)) as { id?: string; numero?: number; detail?: unknown } | null;
+      if (!r.ok || !corpo?.id || corpo.numero === undefined) {
+        throw new Error(typeof corpo?.detail === "string" ? corpo.detail : `HTTP ${r.status}`);
+      }
+      (tipo === "chamados" ? setChamado : setEspecificacao)({ id: corpo.id, numero: corpo.numero });
+    } catch (e) {
+      const oque = tipo === "chamados" ? "criar o chamado" : "registrar a especificação";
+      setErroAcao(`Não foi possível ${oque}: ${e instanceof Error ? e.message : "falha de rede"}.`);
+    } finally {
+      setCriando(false);
     }
   };
 
@@ -121,6 +178,32 @@ export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFo
         </p>
       )}
       {m.estado === "interrompida" && <p className="text-xs text-muted-foreground">Resposta interrompida.</p>}
+      {m.estado !== "gerando" && m.encaminhamento?.encaminhar && (
+        <p
+          role="note"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm"
+        >
+          <UserRound className="mt-0.5 size-4 shrink-0 text-amber-600" aria-hidden />
+          <span>
+            <strong className="font-medium">Encaminhar a um analista fiscal.</strong>{" "}
+            {m.encaminhamento.motivos.join("; ")}
+          </span>
+        </p>
+      )}
+      {m.estado !== "gerando" && m.fontes && m.fontes.length > 0 && (
+        <div className="text-xs text-muted-foreground">
+          <p className="font-medium text-foreground/80">Fontes</p>
+          <ul className="mt-1 flex flex-col gap-0.5">
+            {m.fontes.map((f) => (
+              <li key={`${f.tipo}:${f.id}`}>
+                <a href={f.url_oficial} target="_blank" rel="noreferrer" className="hover:underline">
+                  {rotuloFonte(f)}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {m.estado !== "gerando" && m.texto && (
         <>
           <p className="text-xs text-muted-foreground">Conforme a legislação vigente em {dataBr(m.dataReferencia)}.</p>
@@ -134,7 +217,44 @@ export function Mensagem({ mensagem: m, ultimaResposta, podeRegenerar, aoAbrirFo
                 <RefreshCw className="size-3.5" aria-hidden /> Regenerar
               </button>
             )}
+            {modo === "suporte" && mensagemCliente && (
+              <button type="button" onClick={() => void copiarParaCliente()} className={acao}>
+                {copiadoCliente ? (
+                  <Check className="size-3.5 text-marca" aria-hidden />
+                ) : (
+                  <MessageSquareText className="size-3.5" aria-hidden />
+                )}
+                {copiadoCliente ? "Mensagem copiada" : "Copiar mensagem para o cliente"}
+              </button>
+            )}
+            {modo === "suporte" && m.mensagemId && m.estado === "pronta" && !chamado && (
+              <button type="button" onClick={() => void registrar("chamados")} disabled={criando} className={acao}>
+                <ClipboardList className="size-3.5" aria-hidden />
+                {criando ? "Criando…" : "Criar rascunho de chamado"}
+              </button>
+            )}
+            {chamado && (
+              <Link href={`/chamados?id=${chamado.id}`} className={`${acao} text-foreground`}>
+                <ClipboardList className="size-3.5" aria-hidden /> Chamado #{chamado.numero}
+              </Link>
+            )}
+            {modo === "desenvolvimento" && m.mensagemId && m.estado === "pronta" && !especificacao && (
+              <button type="button" onClick={() => void registrar("especificacoes")} disabled={criando} className={acao}>
+                <FileCheck2 className="size-3.5" aria-hidden />
+                {criando ? "Registrando…" : "Registrar especificação"}
+              </button>
+            )}
+            {especificacao && (
+              <Link href={`/especificacoes?id=${especificacao.id}`} className={`${acao} text-foreground`}>
+                <FileCheck2 className="size-3.5" aria-hidden /> Especificação #{especificacao.numero}
+              </Link>
+            )}
           </div>
+          {erroAcao && (
+            <p role="alert" className="text-xs text-destructive">
+              {erroAcao}
+            </p>
+          )}
         </>
       )}
     </article>

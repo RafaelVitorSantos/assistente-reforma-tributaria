@@ -58,6 +58,7 @@ class Inicio:
     conversa_id: UUID
     mensagem_usuario_id: int
     data_referencia: date
+    modo: str = "suporte"
 
 
 @dataclass(frozen=True)
@@ -99,6 +100,10 @@ class Final:
     citacoes_validas: int
     citacoes_invalidas: int
     uso: dict[str, Any]
+    # encaminhar a uma pessoa: pedido do modelo ([[encaminhar: …]]) ou resposta sem fonte citada
+    encaminhamento: dict[str, Any] = field(default_factory=dict)
+    # documento, versão e seção de cada citação válida (montado pelo backend, não pelo modelo)
+    fontes: list[dict[str, Any]] = field(default_factory=list)
 
 
 EventoChat = (
@@ -120,8 +125,31 @@ def dir_prompts(settings: Settings) -> Path:
     return local if local.is_dir() else Path("/app/prompts")
 
 
+MODOS = ("suporte", "desenvolvimento")
+
+
 def carregar_system(settings: Settings) -> str:
     return (dir_prompts(settings) / "system_assistente.md").read_text(encoding="utf-8")
+
+
+def carregar_modos(settings: Settings) -> dict[str, str]:
+    """Instruções de cada modo (prompts/modo_<modo>.md), somadas ao prompt base."""
+    return {m: (dir_prompts(settings) / f"modo_{m}.md").read_text(encoding="utf-8") for m in MODOS}
+
+
+def avaliar_encaminhamento(
+    motivos_do_modelo: list[str],
+    texto: str,
+    citacoes_validas: int,
+    esclarecimento: bool,
+    falhou: bool,
+) -> dict[str, Any]:
+    """Quando o atendimento deve ir a uma pessoa. Regra determinística, além do pedido do modelo:
+    resposta com texto, sem nenhuma citação válida e que não é só um pedido de esclarecimento."""
+    motivos = list(motivos_do_modelo)
+    if not falhou and texto.strip() and citacoes_validas == 0 and not esclarecimento:
+        motivos.append("resposta sem fonte citada")
+    return {"encaminhar": bool(motivos), "motivos": motivos}
 
 
 def montar_system(modelo: str, data_referencia: date) -> str:
@@ -137,6 +165,7 @@ class _Estado:
     modelo: str | None = None
     uso: dict[str, Any] = field(default_factory=dict)
     ferramentas: int = 0
+    fontes: list[dict[str, Any]] = field(default_factory=list)
 
 
 class ServicoChat:
@@ -147,6 +176,7 @@ class ServicoChat:
         settings: Settings,
         llm: Callable[[], LLMProvider],
         system: str,
+        modos: dict[str, str] | None = None,
     ) -> None:
         self._sm = sessionmaker
         self._embeddings = embeddings
@@ -156,6 +186,7 @@ class ServicoChat:
         self._fabrica_llm = llm
         self._llm: LLMProvider | None = None
         self._system = system
+        self._modos = modos or {}
 
     def verificar_llm(self) -> LLMProvider:
         """Cria o provedor no primeiro uso; sem credencial, ErroLLM (o roteador devolve 503)."""
@@ -173,6 +204,7 @@ class ServicoChat:
         data_referencia: date,
         conversa_id: UUID | None,
         regenerar: bool = False,
+        modo: str = "suporte",
     ) -> tuple[UUID, int, list[Mensagem]]:
         """Grava a pergunta (criando a conversa se preciso) e devolve o histórico anterior.
 
@@ -184,8 +216,8 @@ class ServicoChat:
             if conversa_id is None:
                 conversa_id = (
                     await s.execute(
-                        text("INSERT INTO conversa (titulo) VALUES (:t) RETURNING id"),
-                        {"t": _titulo(pergunta)},
+                        text("INSERT INTO conversa (titulo, modo) VALUES (:t, :m) RETURNING id"),
+                        {"t": _titulo(pergunta), "m": modo if modo in MODOS else "suporte"},
                     )
                 ).scalar_one()
                 anteriores: list[Mensagem] = []
@@ -223,6 +255,32 @@ class ServicoChat:
             ).scalar_one()
         return conversa_id, mid, anteriores
 
+    async def modo_da_conversa(self, conversa_id: UUID) -> str:
+        async with self._sm() as s:
+            modo = (
+                await s.execute(text("SELECT modo FROM conversa WHERE id = :c"), {"c": conversa_id})
+            ).scalar()
+        return str(modo or "suporte")
+
+    def system_do_modo(self, modo: str, data_referencia: date, dados: str = "") -> str:
+        """Prompt base + instruções do modo + bloco de dados da conversa (chamado de origem).
+
+        O bloco de dados vai depois do `{{data_referencia}}` ser preenchido: texto do chamado
+        nunca é tratado como modelo do prompt.
+        """
+        extra = self._modos.get(modo, "")
+        system = montar_system(
+            f"{self._system}\n\n{extra}" if extra else self._system, data_referencia
+        )
+        return f"{system}\n\n{dados}" if dados else system
+
+    async def dados_da_conversa(self, conversa_id: UUID) -> str:
+        from app.suporte.chamados import bloco_do_chamado, chamado_da_conversa
+
+        async with self._sm() as s:
+            chamado = await chamado_da_conversa(s, conversa_id)
+        return bloco_do_chamado(chamado) if chamado else ""
+
     @staticmethod
     async def _descartar_ultimo_turno(s: AsyncSession, conversa_id: UUID, pergunta: str) -> None:
         """Apaga a última pergunta (se for `pergunta`) e a resposta dela (citações em cascata)."""
@@ -252,8 +310,9 @@ class ServicoChat:
         anteriores: list[Mensagem],
         pergunta: str,
         data_referencia: date,
+        modo: str = "suporte",
     ) -> AsyncIterator[EventoChat]:
-        yield Inicio(conversa_id, mensagem_usuario_id, data_referencia)
+        yield Inicio(conversa_id, mensagem_usuario_id, data_referencia, modo)
         inicio = time.perf_counter()
         ctx = ContextoFerramentas(self._sm, self._embeddings, self._settings, data_referencia)
         filtro = FiltroCitacoes(
@@ -264,8 +323,9 @@ class ServicoChat:
         try:
             llm = self.verificar_llm()
             est.modelo = llm.nome
+            dados = await self.dados_da_conversa(conversa_id)
             eventos = llm.responder(
-                montar_system(self._system, data_referencia),
+                self.system_do_modo(modo, data_referencia, dados),
                 [*anteriores, Mensagem("user", pergunta)],
                 criar_ferramentas(ctx),
             )
@@ -308,12 +368,21 @@ class ServicoChat:
             raise
         finally:
             _anotar_ordem(est, ctx.recuperados)
+            encaminhamento = avaliar_encaminhamento(
+                filtro.encaminhar,
+                "".join(est.texto),
+                sum(1 for c in filtro.avaliadas.values() if c.valida),
+                filtro.esclarecimento,
+                bool(situacao),
+            )
             uso = {
                 **est.uso,
                 **situacao,
                 "latencia_ms": round((time.perf_counter() - inicio) * 1000),
                 "ferramentas": est.ferramentas,
                 "citacoes_invalidas": filtro.invalidas,
+                "modo": modo,
+                "encaminhamento": encaminhamento,
             }
             mid = await asyncio.shield(
                 self._persistir(conversa_id, data_referencia, est, filtro, uso)
@@ -330,7 +399,7 @@ class ServicoChat:
                 filtro.invalidas,
             )
         validas = sum(1 for c in filtro.avaliadas.values() if c.valida)
-        yield Final(mid, validas, filtro.invalidas, uso)
+        yield Final(mid, validas, filtro.invalidas, uso, encaminhamento, est.fontes)
 
     async def _saidas(
         self,
@@ -342,9 +411,11 @@ class ServicoChat:
         # metadados do chip antes do texto que contém o marcador: a UI já tem o que exibir
         if novas:
             for t in await self._trechos([c.trecho_id for c in novas if c.trecho_id is not None]):
+                est.fontes.append(_fonte(t, "trecho"))
                 yield Citacao(t)
             docs = [c.documento_id for c in novas if c.documento_id is not None]
             for d in await self._documentos(docs):
+                est.fontes.append(_fonte(d, "documento"))
                 yield Citacao(d)
         for m in filtro.removidas_novas():
             yield CitacaoRemovida(m)
@@ -518,6 +589,19 @@ def _mensagem_de_erro(exc: BaseException) -> str:
             f"responder quando ele renovar.{quando}"
         )
     return "Não foi possível concluir a resposta. Tente de novo."
+
+
+def _fonte(meta: dict[str, Any], tipo: str) -> dict[str, Any]:
+    """Documento, versão e seção de uma citação válida (para a lista de fontes da resposta)."""
+    return {
+        "tipo": tipo,
+        "id": meta["id"],
+        "norma": meta["norma"],
+        "tipo_documento": meta.get("tipo_documento"),
+        "versao": meta["versao"],
+        "secao": meta["caminho"],
+        "url_oficial": meta["url_oficial"],
+    }
 
 
 def _anotar_ordem(est: _Estado, recuperados: set[int]) -> None:

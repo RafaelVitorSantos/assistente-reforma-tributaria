@@ -25,12 +25,29 @@ export function chaveDaMeta(m: MetaCitacao): string {
   return `${m.tipo_citacao === "documento" ? "doc" : "fonte"}:${m.id}`;
 }
 
+export type Modo = "suporte" | "desenvolvimento";
+
+/** Documento, versão e seção de cada citação válida (montado pelo backend). */
+export type FonteResposta = {
+  tipo: "trecho" | "documento";
+  id: number;
+  norma: string;
+  tipo_documento?: string | null;
+  versao: string;
+  secao: string;
+  url_oficial: string;
+};
+
+/** Encaminhar a uma pessoa: pedido do modelo ou resposta sem fonte citada. */
+export type Encaminhamento = { encaminhar: boolean; motivos: string[] };
+
 export type EventoChat =
   | {
       tipo: "inicio";
       conversa_id: string;
       mensagem_usuario_id: number;
       data_referencia: string;
+      modo?: Modo;
     }
   | { tipo: "texto"; texto: string }
   | { tipo: "citacao"; trecho: MetaCitacao }
@@ -50,6 +67,8 @@ export type EventoChat =
       citacoes_validas: number;
       citacoes_invalidas: number;
       uso: Record<string, unknown>;
+      encaminhamento?: Encaminhamento;
+      fontes?: FonteResposta[];
     };
 
 export type PedidoChat = {
@@ -58,6 +77,8 @@ export type PedidoChat = {
   conversa_id?: string | null;
   /** Substitui o último par pergunta/resposta da conversa (mesmo texto) em vez de acrescentar. */
   regenerar?: boolean;
+  /** Modo da conversa nova (numa conversa existente vale o modo gravado nela). */
+  modo?: Modo;
 };
 
 export class ErroChat extends Error {

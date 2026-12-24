@@ -65,6 +65,9 @@ class Settings(BaseSettings):
 
     cors_origins: list[str] = ["http://localhost:3001"]
 
+    # Sistema fiscal da empresa (Delphi): integração futura. Só existe "indisponivel".
+    conector_sistema: str = "indisponivel"
+
     # Instalação Windows (ADR 0025): o chatrt.ps1 passa o caminho do .env para a tela Configurações
     # gravar a credencial e a hora da coleta. Vazio (Docker, dev, testes) = tela só de leitura.
     chatrt_env_file: str | None = None

@@ -24,7 +24,7 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
@@ -63,6 +63,8 @@ class PedidoChat(BaseModel):
     data_referencia: date | None = None  # vazio = hoje (Brasília)
     conversa_id: UUID | None = None
     regenerar: bool = False  # substitui o último par pergunta/resposta (mesmo texto)
+    # modo da conversa nova; numa conversa existente vale o modo gravado nela
+    modo: Literal["suporte", "desenvolvimento"] = "suporte"
 
     @field_validator("mensagem")
     @classmethod
@@ -161,11 +163,12 @@ async def chat(pedido: PedidoChat, request: Request) -> StreamingResponse:
     data_ref = pedido.data_referencia or hoje()
     try:
         conversa_id, mid, anteriores = await servico.abrir(
-            pedido.mensagem, data_ref, pedido.conversa_id, pedido.regenerar
+            pedido.mensagem, data_ref, pedido.conversa_id, pedido.regenerar, pedido.modo
         )
     except ConversaNaoEncontrada as exc:
         raise HTTPException(404, "conversa não encontrada") from exc
-    eventos = servico.responder(conversa_id, mid, anteriores, pedido.mensagem, data_ref)
+    modo = await servico.modo_da_conversa(conversa_id)
+    eventos = servico.responder(conversa_id, mid, anteriores, pedido.mensagem, data_ref, modo)
     return StreamingResponse(
         _contando(servico, _com_ping(eventos)),
         media_type="text/event-stream",
@@ -192,7 +195,7 @@ async def listar_conversas(request: Request, limite: int = 100) -> list[dict[str
     async with sm() as s:
         linhas = (
             await s.execute(
-                text("""SELECT c.id, c.titulo, c.criado_em, c.atualizado_em,
+                text("""SELECT c.id, c.titulo, c.modo, c.criado_em, c.atualizado_em,
                                (SELECT count(*) FROM mensagem m
                                 WHERE m.conversa_id = c.id) AS mensagens
                         FROM conversa c
@@ -206,6 +209,7 @@ async def listar_conversas(request: Request, limite: int = 100) -> list[dict[str
         {
             "id": r.id,
             "titulo": r.titulo or "Sem título",
+            "modo": r.modo,
             "criado_em": r.criado_em,
             "atualizado_em": r.atualizado_em,
             "mensagens": r.mensagens,
@@ -251,7 +255,8 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
     async with sm() as s:
         c = (
             await s.execute(
-                text("SELECT id, titulo, criado_em, atualizado_em FROM conversa WHERE id = :c"),
+                text("""SELECT id, titulo, modo, criado_em, atualizado_em FROM conversa
+                        WHERE id = :c"""),
                 {"c": conversa_id},
             )
         ).first()
@@ -259,7 +264,8 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
             raise HTTPException(404, "conversa não encontrada")
         mensagens = (
             await s.execute(
-                text("""SELECT id, papel, conteudo, data_referencia, modelo, criado_em
+                text("""SELECT id, papel, conteudo, data_referencia, modelo, criado_em,
+                               uso->'encaminhamento' AS encaminhamento
                         FROM mensagem WHERE conversa_id = :c ORDER BY criado_em, id"""),
                 {"c": conversa_id},
             )
@@ -303,6 +309,7 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
     return {
         "id": c.id,
         "titulo": c.titulo,
+        "modo": c.modo,
         "criado_em": c.criado_em,
         "atualizado_em": c.atualizado_em,
         "mensagens": [
@@ -314,6 +321,7 @@ async def conversa(conversa_id: UUID, request: Request) -> dict[str, Any]:
                 "modelo": m.modelo,
                 "criado_em": m.criado_em,
                 "citacoes": por_msg.get(m.id, []),
+                **({"encaminhamento": m.encaminhamento} if m.encaminhamento else {}),
             }
             for m in mensagens
         ],

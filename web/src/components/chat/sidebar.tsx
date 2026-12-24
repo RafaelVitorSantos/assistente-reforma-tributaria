@@ -3,12 +3,15 @@
 import {
   BookOpen,
   Check,
+  ClipboardList,
+  FileCheck2,
   FileCode2,
   MoreHorizontal,
   PanelLeftClose,
   Pencil,
   RefreshCw,
   Settings,
+  ShieldCheck,
   Scale,
   Search,
   SquarePen,
@@ -251,6 +254,15 @@ export function Sidebar({ aberta, recolhida, aoFechar, aoRecolher }: Props) {
         <nav aria-label="Atalhos" className="flex flex-col gap-0.5 px-3 pt-2">
           <Link href="/xml" onClick={aoFechar} className={atalho}>
             <FileCode2 className="size-4 text-muted-foreground" aria-hidden /> Análise de XML
+          </Link>
+          <Link href="/chamados" onClick={aoFechar} className={atalho}>
+            <ClipboardList className="size-4 text-muted-foreground" aria-hidden /> Chamados
+          </Link>
+          <Link href="/especificacoes" onClick={aoFechar} className={atalho}>
+            <FileCheck2 className="size-4 text-muted-foreground" aria-hidden /> Especificações
+          </Link>
+          <Link href="/aprovacoes" onClick={aoFechar} className={atalho}>
+            <ShieldCheck className="size-4 text-muted-foreground" aria-hidden /> Aprovações
           </Link>
           <Link href="/fontes" onClick={aoFechar} className={atalho}>
             <BookOpen className="size-4 text-muted-foreground" aria-hidden /> Fontes da base

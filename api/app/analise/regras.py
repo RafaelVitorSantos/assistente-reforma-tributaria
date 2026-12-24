@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -35,12 +36,42 @@ class Achado:
     esperado: str | None = None
 
 
+@dataclass(frozen=True)
+class Aliquota:
+    """Uma linha aprovada de `aliquota_tributo` (migration 0017)."""
+
+    tributo: str  # IBS_UF | IBS_MUN | CBS
+    ambiente: str  # producao | homologacao (valor aceito além do de produção)
+    inicio: date
+    fim: date | None  # exclusivo
+    valor: Decimal  # percentual
+    fonte: str = ""  # "NT 2025.002 v1.61, regra UB18-10"
+
+    def cobre(self, d: date) -> bool:
+        return self.inicio <= d and (self.fim is None or d < self.fim)
+
+
 @dataclass
 class Tabelas:
-    """CST e cClassTrib vigentes (tabela_codigo), com os indicadores do IT 2025.002."""
+    """CST e cClassTrib vigentes (tabela_codigo), com os indicadores do IT 2025.002, e as alíquotas
+    aprovadas (aliquota_tributo)."""
 
     cst: dict[str, dict[str, Any]] = field(default_factory=dict)
     cclasstrib: dict[str, dict[str, Any]] = field(default_factory=dict)
+    aliquotas: list[Aliquota] = field(default_factory=list)
+
+
+def aliquotas_aceitas(t: Tabelas, tributo: str, d: date, ambiente: str) -> set[Decimal]:
+    """Valores aceitos para o tributo num documento emitido em `d`. Vazio = tabela sem valor.
+
+    Em homologação vale o de produção e, além dele, o que a tabela registra para homologação.
+    """
+    ambientes = ("producao",) if ambiente == "producao" else ("producao", "homologacao")
+    return {
+        a.valor
+        for a in t.aliquotas
+        if a.tributo == tributo and a.ambiente in ambientes and a.cobre(d)
+    }
 
 
 def _arred(v: Decimal) -> Decimal:
@@ -67,10 +98,6 @@ def _cst(item: Item, t: Tabelas) -> dict[str, Any]:
 def _trib_regular(item: Item, t: Tabelas) -> bool:
     cod = item.ibscbs.txt("cClassTrib") if item.ibscbs else None
     return bool(t.cclasstrib.get(cod or "", {}).get("IndTribRegular"))
-
-
-def _ano(doc: Documento) -> int | None:
-    return doc.data_emissao.year if doc.data_emissao else None
 
 
 # ---------------------------------------------------------------- itens: existência e tabelas
@@ -167,40 +194,38 @@ def ub14_10(doc: Documento, t: Tabelas) -> list[Achado]:
 # ---------------------------------------------------------------- alíquotas
 
 
-# Anos em que a NT fixa a alíquota. Depois deles a NT diz "alíquota de referência a ser publicada":
-# a regra não confere o valor e o resultado registra isso (`limites_do_documento`). Quando a
-# alíquota de referência sair, ela entra aqui, com o ano e a fonte.
-_ALIQUOTAS_UF = {
-    2025: Decimal("0.1"),
-    2026: Decimal("0.1"),
-    2027: Decimal("0.05"),
-    2028: Decimal("0.05"),
-}
-_ALIQUOTAS_MUN = {2025: ZERO, 2026: ZERO, 2027: Decimal("0.05"), 2028: Decimal("0.05")}
-_ALIQUOTAS_CBS = {2025: Decimal("0.9"), 2026: Decimal("0.9")}
+def _fmt_aceitas(valores: set[Decimal]) -> str:
+    return " ou ".join(f"{v.normalize():f}" for v in sorted(valores))
 
 
 def _aliquota(
-    doc: Documento, t: Tabelas, tabela: dict[int, Decimal], codigo: str, rotulo: str, caminho: str
+    doc: Documento, t: Tabelas, tributo: str, codigo: str, rotulo: str, caminho: str
 ) -> list[Achado]:
-    ano = _ano(doc)
-    if ano not in tabela or doc.finalidade == 4:
+    """Alíquota informada x tabela `aliquota_tributo` (só linhas aprovadas) na data de emissão.
+
+    Sem linha que cubra a data, a regra não confere o valor e `limites_do_documento` registra isso.
+    """
+    if doc.data_emissao is None or doc.finalidade == 4:
+        return []
+    aceitas = aliquotas_aceitas(t, tributo, doc.data_emissao, doc.ambiente)
+    if not aceitas:
         return []
     out = []
     for i in doc.itens_com_ibscbs():
         encontrado = i.ibscbs.dec(caminho) if i.ibscbs else None
         if encontrado is None:
             continue
-        esperado = ZERO if _trib_regular(i, t) else tabela[ano]
-        if encontrado != esperado:
+        esperadas = {ZERO} if _trib_regular(i, t) else aceitas
+        if encontrado not in esperadas:
             out.append(
                 Achado(
                     codigo,
-                    f"{rotulo} diferente do exigido para documentos emitidos em {ano}",
+                    f"{rotulo} diferente do exigido para documentos emitidos em "
+                    f"{doc.data_emissao.year}",
                     i.n,
                     _caminho(i, caminho),
                     _fmt(encontrado),
-                    _fmt(esperado),
+                    _fmt_aceitas(esperadas),
                 )
             )
     return out
@@ -208,7 +233,7 @@ def _aliquota(
 
 def ub18_10(doc: Documento, t: Tabelas) -> list[Achado]:
     return _aliquota(
-        doc, t, _ALIQUOTAS_UF, "UB18-10", "Alíquota do IBS da UF (pIBSUF)", "gIBSCBS/gIBSUF/pIBSUF"
+        doc, t, "IBS_UF", "UB18-10", "Alíquota do IBS da UF (pIBSUF)", "gIBSCBS/gIBSUF/pIBSUF"
     )
 
 
@@ -216,7 +241,7 @@ def ub37_10(doc: Documento, t: Tabelas) -> list[Achado]:
     return _aliquota(
         doc,
         t,
-        _ALIQUOTAS_MUN,
+        "IBS_MUN",
         "UB37-10",
         "Alíquota do IBS do município (pIBSMun)",
         "gIBSCBS/gIBSMun/pIBSMun",
@@ -224,10 +249,8 @@ def ub37_10(doc: Documento, t: Tabelas) -> list[Achado]:
 
 
 def ub56_10(doc: Documento, t: Tabelas) -> list[Achado]:
-    """pCBS = 0,9% em 2025 e 2026. A exceção 3 (ZFM/ALC) depende de fatos fora do XML."""
-    return _aliquota(
-        doc, t, _ALIQUOTAS_CBS, "UB56-10", "Alíquota da CBS (pCBS)", "gIBSCBS/gCBS/pCBS"
-    )
+    """pCBS conforme a tabela. A exceção 3 (ZFM/ALC) depende de fatos fora do XML."""
+    return _aliquota(doc, t, "CBS", "UB56-10", "Alíquota da CBS (pCBS)", "gIBSCBS/gCBS/pCBS")
 
 
 # ---------------------------------------------------------------- valores calculados
@@ -496,26 +519,25 @@ LIMITES = [
 
 
 _ALIQUOTAS_POR_REGRA = (
-    ("UB56-10", "da CBS (pCBS)", _ALIQUOTAS_CBS),
-    ("UB18-10", "do IBS da UF (pIBSUF)", _ALIQUOTAS_UF),
-    ("UB37-10", "do IBS do município (pIBSMun)", _ALIQUOTAS_MUN),
+    ("UB56-10", "da CBS (pCBS)", "CBS"),
+    ("UB18-10", "do IBS da UF (pIBSUF)", "IBS_UF"),
+    ("UB37-10", "do IBS do município (pIBSMun)", "IBS_MUN"),
 )
 
 
-def limites_do_documento(doc: Documento) -> list[str]:
-    """Alíquotas não conferidas neste documento: a NT ainda não fixa o valor do ano dele.
+def limites_do_documento(doc: Documento, t: Tabelas) -> list[str]:
+    """Alíquotas não conferidas neste documento: a tabela não tem valor aprovado para a data dele.
 
     Sem isso a regra fica em silêncio e o documento parece aprovado na alíquota.
     """
-    ano = _ano(doc)
-    if ano is None or doc.finalidade == 4 or not doc.itens_com_ibscbs():
+    if doc.data_emissao is None or doc.finalidade == 4 or not doc.itens_com_ibscbs():
         return []
     return [
-        f"A alíquota {rotulo} não foi conferida ({codigo}): a NT fixa o valor só para documentos "
-        f"emitidos de {min(tabela)} a {max(tabela)}, e a alíquota de referência de {ano} ainda "
-        f"será publicada."
-        for codigo, rotulo, tabela in _ALIQUOTAS_POR_REGRA
-        if ano > max(tabela)
+        f"A alíquota {rotulo} não foi conferida ({codigo}): a tabela de alíquotas aprovadas não "
+        f"tem valor para documentos emitidos em {doc.data_emissao:%d/%m/%Y} (a NT fixa o valor só "
+        f"para alguns anos; o dos demais depende de publicação e de aprovação do analista fiscal)."
+        for codigo, rotulo, tributo in _ALIQUOTAS_POR_REGRA
+        if not aliquotas_aceitas(t, tributo, doc.data_emissao, doc.ambiente)
     ]
 
 
